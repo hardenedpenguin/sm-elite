@@ -41,5 +41,6 @@ Push a tag that matches the changelog upstream version, for example `git tag v0.
 - `docs/` the documentation pages linked from the README
 - `data/` SQLite users, sessions, last heard, the action log, scheduled actions, and the node directory cache for the demo
 - `images/` screenshots for the README
+- `LICENSE`, `NOTICE`, `TRADEMARK.md` — Apache 2.0 for the code; naming and attribution rules for forks
 
 Node snapshots, last heard, and the favorites scan arrive on `/ws`. Commands are `POST /api/command` and stay off the socket.

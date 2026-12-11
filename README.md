@@ -4,7 +4,7 @@
 [![Downloads](https://img.shields.io/github/downloads/hardenedpenguin/sm-elite/total?style=flat-square)](https://github.com/hardenedpenguin/sm-elite/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/hardenedpenguin/sm-elite/release.yml?style=flat-square&label=build)](https://github.com/hardenedpenguin/sm-elite/actions/workflows/release.yml)
 [![Last commit](https://img.shields.io/github/last-commit/hardenedpenguin/sm-elite?style=flat-square)](https://github.com/hardenedpenguin/sm-elite/commits/main)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square)](LICENSE)
 [![Install: apt](https://img.shields.io/badge/install-apt-A81D33?style=flat-square&logo=debian&logoColor=white)](https://hardenedpenguin.github.io/hardenedpenguin-apt/)
 
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)
@@ -82,6 +82,12 @@ sudo apt install sm-elite
 ```
 
 Then open `http://<node>/sm-elite/` and create the admin account with the one-time setup code the install prints. [Install on a node](docs/install.md) covers what the package sets up, HTTPS, updating, and removing.
+
+## License and name
+
+SM-Elite is licensed under the [Apache License 2.0](LICENSE). That license covers the code; it does **not** grant the project name.
+
+Forks and derivatives must use a **different name**, must say clearly that they are based on SM-Elite by Jory A. Pratt, and must link to this repository. See [TRADEMARK.md](TRADEMARK.md) and [NOTICE](NOTICE).
 
 ## Thanks
 
