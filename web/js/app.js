@@ -688,11 +688,6 @@ function renderFavorites() {
     });
     header.append(cell);
   }
-  if (operator()) {
-    const cell = document.createElement("th");
-    cell.textContent = "";
-    header.append(cell);
-  }
   thead.append(header);
   table.append(thead);
   const body = document.createElement("tbody");
@@ -704,7 +699,7 @@ function renderFavorites() {
     if (item.header) {
       const row = document.createElement("tr");
       const cell = document.createElement("td");
-      cell.colSpan = operator() ? 8 : 7;
+      cell.colSpan = 7;
       cell.textContent = item.label;
       row.append(cell);
       body.append(row);
@@ -718,13 +713,34 @@ function renderFavorites() {
     swatch.append(mark);
     const nodeCell = document.createElement("td");
     nodeCell.className = "node";
-    nodeCell.textContent = item.node;
+    const nodeNum = document.createElement("span");
+    nodeNum.textContent = item.node;
+    nodeCell.append(nodeNum);
     if (linked.has(item.node)) nodeCell.classList.add("linked");
     nodeCell.title = item.only
       ? `Click to control local node ${item.only} and target ${item.node}`
       : "Click to put this node in Target";
     nodeCell.addEventListener("click", () => selectFavorite(item));
     nodeCell.addEventListener("dblclick", () => selectFavorite(item, { connect: true }));
+    if (operator()) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "ghost fav-remove";
+      button.textContent = "×";
+      button.title = `Remove ${item.node} from favorites`;
+      button.setAttribute("aria-label", `Remove ${item.node} from favorites`);
+      button.addEventListener("click", async (event) => {
+        event.stopPropagation();
+        if (!confirm(`Remove ${item.node} from favorites?`)) return;
+        try {
+          await api("/api/favorites", { method: "DELETE", body: { file: state.favFile, node: item.node } });
+          await loadFavorites(state.favFile);
+        } catch (error) {
+          showResult("Favorites", error.message);
+        }
+      });
+      nodeCell.append(button);
+    }
     const name = document.createElement("td");
     name.textContent = item.label || item.detail || "";
     if (item.only) {
@@ -741,24 +757,6 @@ function renderFavorites() {
     const busy = document.createElement("td");
     const links = document.createElement("td");
     row.append(swatch, nodeCell, name, call, where, busy, links);
-    if (operator()) {
-      const remove = document.createElement("td");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "ghost";
-      button.textContent = "Remove";
-      button.addEventListener("click", async () => {
-        if (!confirm(`Remove ${item.node} from favorites?`)) return;
-        try {
-          await api("/api/favorites", { method: "DELETE", body: { file: state.favFile, node: item.node } });
-          await loadFavorites(state.favFile);
-        } catch (error) {
-          showResult("Favorites", error.message);
-        }
-      });
-      remove.append(button);
-      row.append(remove);
-    }
     applyStat(row, state.stats.get(item.node));
     body.append(row);
   }

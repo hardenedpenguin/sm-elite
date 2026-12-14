@@ -63,6 +63,7 @@ h2 { font-size: 1.1rem; }
 
 .top {
   position: relative;
+  z-index: 30; /* above sticky .control and node cards so Settings/Account menus stay visible */
   display: flex;
   justify-content: space-between;
   gap: 1rem;
@@ -159,6 +160,7 @@ h2 { font-size: 1.1rem; }
   background: var(--bg);
 }
 .menu { position: relative; }
+.menu[open] { z-index: 3; }
 .menu > summary {
   list-style: none;
   background: var(--accent);
@@ -275,9 +277,19 @@ h2 { font-size: 1.1rem; }
   border-radius: 14px;
   padding: 0.85rem;
   box-shadow: var(--shadow);
+  min-width: 0;
 }
-.nodes, .side { display: flex; flex-direction: column; gap: 0.8rem; }
-.card header, .panel header, .fav-head { display: flex; justify-content: space-between; gap: 0.6rem; align-items: baseline; }
+.nodes, .side { display: flex; flex-direction: column; gap: 0.8rem; min-width: 0; }
+.card header, .panel header, .fav-head { display: flex; justify-content: space-between; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; }
+/* Keep the same 7-column favorites table when logged in; remove is a compact × on the node. */
+#favorites td.node { white-space: nowrap; }
+#favorites button.fav-remove {
+  margin-left: 0.25rem;
+  padding: 0.05rem 0.35rem;
+  min-width: 1.4rem;
+  line-height: 1.1;
+  vertical-align: baseline;
+}
 .muted { color: var(--muted); }
 .small { font-size: 0.78rem; margin: 0.15rem 0 0.4rem; }
 dialog.wide { width: min(46rem, 94vw); }
