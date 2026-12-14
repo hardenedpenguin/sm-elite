@@ -129,7 +129,12 @@ class ForecastHelperTests(unittest.TestCase):
         self.assertEqual(payload["location"], "")
         self.assertIsNone(forecast._parse_coords(payload["location"] or ""))
 
-    def test_open_meteo_failure_falls_back_to_nws(self):
+    def test_normalize_provider(self):
+        self.assertEqual(forecast.normalize_provider("nws"), "nws")
+        self.assertEqual(forecast.normalize_provider("Open-Meteo"), "open-meteo")
+        self.assertEqual(forecast.normalize_provider("nope"), "open-meteo")
+
+    def test_provider_nws_does_not_call_open_meteo(self):
         import asyncio
 
         forecast._cache.clear()
@@ -142,14 +147,41 @@ class ForecastHelperTests(unittest.TestCase):
             nws_days = [
                 {"date": "2026-12-14", "high": 70, "low": 50, "label": "Sunny", "code": None},
             ]
-            with mock.patch.object(forecast, "_fetch_open_meteo", mock.AsyncMock(return_value=None)), mock.patch.object(
+            with mock.patch.object(
+                forecast, "_fetch_open_meteo", mock.AsyncMock(return_value=[{"date": "x"}])
+            ) as om, mock.patch.object(
                 forecast, "_fetch_nws", mock.AsyncMock(return_value=nws_days)
             ) as nws:
-                payload = asyncio.run(forecast.fetch_forecast(node_info=path, demo=False))
+                payload = asyncio.run(
+                    forecast.fetch_forecast(node_info=path, demo=False, provider="nws")
+                )
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["source"], "nws")
         self.assertEqual(payload["days"], nws_days)
         nws.assert_awaited_once()
+        om.assert_not_awaited()
+
+    def test_provider_open_meteo_does_not_fall_back_to_nws(self):
+        import asyncio
+
+        forecast._cache.clear()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "node_info.ini"
+            path.write_text(
+                "[general]\nWX_CODE = 29.42,-95.26\nWX_LOCATION = Alvin, Texas\nTEMP_UNIT = F\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(
+                forecast, "_fetch_open_meteo", mock.AsyncMock(return_value=None)
+            ), mock.patch.object(
+                forecast, "_fetch_nws", mock.AsyncMock(return_value=[{"date": "x"}])
+            ) as nws:
+                payload = asyncio.run(
+                    forecast.fetch_forecast(node_info=path, demo=False, provider="open-meteo")
+                )
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["source"], "error")
+        nws.assert_not_awaited()
 
     def test_us_zip_uses_nominatim_when_open_meteo_geocode_fails(self):
         import asyncio
@@ -171,11 +203,11 @@ class ForecastHelperTests(unittest.TestCase):
                 "_geocode_us_zip",
                 mock.AsyncMock(return_value=(29.42, -95.26, "Alvin, Texas")),
             ) as zip_geo, mock.patch.object(
-                forecast, "_fetch_open_meteo", mock.AsyncMock(return_value=None)
-            ), mock.patch.object(
                 forecast, "_fetch_nws", mock.AsyncMock(return_value=nws_days)
             ) as nws:
-                payload = asyncio.run(forecast.fetch_forecast(node_info=path, demo=False))
+                payload = asyncio.run(
+                    forecast.fetch_forecast(node_info=path, demo=False, provider="nws")
+                )
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["source"], "nws")
         zip_geo.assert_awaited()

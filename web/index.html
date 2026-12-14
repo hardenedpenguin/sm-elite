@@ -352,7 +352,13 @@
         <option value="0">Off</option>
       </select>
     </label>
-    <p class="hint">Centered in the top bar when there is room. It never pushes Settings or Log in; on a narrow window it hides instead.</p>
+    <label class="inline">Forecast source
+      <select id="display-forecast-provider">
+        <option value="open-meteo">Open-Meteo</option>
+        <option value="nws">NWS (US)</option>
+      </select>
+    </label>
+    <p class="hint">Centered in the top bar when there is room. It never pushes Settings or Log in; on a narrow window it hides instead. NWS covers US locations only.</p>
     <div class="dialog-actions">
       <button type="button" id="display-reset" class="ghost">Show everything</button>
       <button type="button" id="display-close">Done</button>

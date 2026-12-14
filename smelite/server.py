@@ -393,7 +393,12 @@ async def health(request: web.Request) -> web.Response:
 async def forecast_get(request: web.Request) -> web.Response:
     """Daily forecast for the header strip; location from node_info.ini weather settings."""
     engine: Engine = request.app["engine"]
-    payload = await forecast.fetch_forecast(session=engine.http, demo=engine.settings.demo)
+    provider = forecast.normalize_provider(request.rel_url.query.get("provider"))
+    payload = await forecast.fetch_forecast(
+        session=engine.http,
+        demo=engine.settings.demo,
+        provider=provider,
+    )
     return web.json_response(payload)
 
 

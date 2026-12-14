@@ -1289,7 +1289,14 @@ const DISPLAY_PARTS = [
 ];
 const HEARD_ROWS = [5, 10, 25, 50];
 const FORECAST_DAYS = [0, 5, 7];
-const display = { hidden: new Set(), heardRows: 5, tempUnit: "F", forecastDays: 5 };
+const FORECAST_PROVIDERS = ["open-meteo", "nws"];
+const display = {
+  hidden: new Set(),
+  heardRows: 5,
+  tempUnit: "F",
+  forecastDays: 5,
+  forecastProvider: "open-meteo",
+};
 const forecastState = { days: [], location: "", unit: "F" };
 
 function loadDisplay() {
@@ -1299,6 +1306,7 @@ function loadDisplay() {
     if (HEARD_ROWS.includes(saved.heardRows)) display.heardRows = saved.heardRows;
     if (saved.tempUnit === "C" || saved.tempUnit === "F") display.tempUnit = saved.tempUnit;
     if (FORECAST_DAYS.includes(saved.forecastDays)) display.forecastDays = saved.forecastDays;
+    if (FORECAST_PROVIDERS.includes(saved.forecastProvider)) display.forecastProvider = saved.forecastProvider;
   } catch {
     localStorage.removeItem(DISPLAY_KEY);
   }
@@ -1311,6 +1319,7 @@ function saveDisplay() {
     heardRows: display.heardRows,
     tempUnit: display.tempUnit,
     forecastDays: display.forecastDays,
+    forecastProvider: display.forecastProvider,
   }));
   applyDisplay();
   renderHeard();
@@ -1357,6 +1366,7 @@ function openDisplay() {
   $("display-heard-rows").value = String(display.heardRows);
   $("display-temp-unit").value = display.tempUnit;
   $("display-forecast-days").value = String(display.forecastDays);
+  $("display-forecast-provider").value = display.forecastProvider;
   $("display-dialog").showModal();
 }
 
@@ -1376,10 +1386,19 @@ function wireDisplay() {
     display.forecastDays = FORECAST_DAYS.includes(value) ? value : 5;
     saveDisplay();
   });
+  $("display-forecast-provider").addEventListener("change", (event) => {
+    display.forecastProvider = FORECAST_PROVIDERS.includes(event.target.value)
+      ? event.target.value
+      : "open-meteo";
+    saveDisplay();
+    refreshForecast();
+  });
   $("display-reset").addEventListener("click", () => {
     display.hidden.clear();
     display.forecastDays = 5;
+    display.forecastProvider = "open-meteo";
     saveDisplay();
+    refreshForecast();
     openDisplay();
   });
 }
@@ -1525,7 +1544,8 @@ function layoutForecast() {
 
 async function refreshForecast() {
   try {
-    const data = await api("/api/forecast");
+    const provider = encodeURIComponent(display.forecastProvider || "open-meteo");
+    const data = await api(`/api/forecast?provider=${provider}`);
     forecastState.days = Array.isArray(data.days) ? data.days : [];
     forecastState.location = data.location || "";
     forecastState.unit = data.unit === "C" ? "C" : "F";

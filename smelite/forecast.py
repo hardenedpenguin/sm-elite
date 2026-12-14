@@ -1,9 +1,8 @@
 """Daily forecast for the dashboard header.
 
 Location comes from the same ``node_info.ini`` weather settings the node-status
-updater uses. Primary source is Open-Meteo; if that fails, fall back to the
-NWS ``api.weather.gov`` forecast (US locations). All outbound hosts are
-allowlisted.
+updater uses. The browser Display menu picks Open-Meteo or NWS
+(``api.weather.gov``, US). All outbound hosts are allowlisted.
 """
 
 from __future__ import annotations
@@ -461,13 +460,22 @@ async def _fetch_nws(
     return days or None
 
 
+def normalize_provider(value: object) -> str:
+    text = str(value or "").strip().lower()
+    if text in {"nws", "weather.gov", "api.weather.gov"}:
+        return "nws"
+    return "open-meteo"
+
+
 async def fetch_forecast(
     *,
     node_info: Path | None = None,
     session: aiohttp.ClientSession | None = None,
     demo: bool = False,
+    provider: str = "open-meteo",
 ) -> dict:
     """Return ``{ok, days, location, unit, source}`` for the header strip."""
+    source = normalize_provider(provider)
     if demo:
         return {
             "ok": True,
@@ -487,7 +495,7 @@ async def fetch_forecast(
 
     info = _read_node_info(node_info)
     unit = "C" if info.get("temp_unit") == "C" else "F"
-    cache_key = f"fc:{info.get('wx_code')}:{info.get('wx_location')}:{info.get('wx_use_gps')}:{unit}"
+    cache_key = f"fc:{source}:{info.get('wx_code')}:{info.get('wx_location')}:{info.get('wx_use_gps')}:{unit}"
     cached = _cache_get(cache_key, CACHE_TTL)
     if cached:
         return cached
@@ -509,12 +517,10 @@ async def fetch_forecast(
                 return _cache_put(cache_key, payload)
 
             lat, lon, name = resolved
-            days = await _fetch_open_meteo(session, lat, lon, unit)
-            source = "open-meteo"
-            if not days:
-                log.warning("forecast: Open-Meteo failed; trying NWS for %.4f,%.4f", lat, lon)
+            if source == "nws":
                 days = await _fetch_nws(session, lat, lon, unit)
-                source = "nws"
+            else:
+                days = await _fetch_open_meteo(session, lat, lon, unit)
             if not days:
                 payload = {"ok": False, "days": [], "location": name, "unit": unit, "source": "error"}
                 return _cache_put(cache_key, payload)
