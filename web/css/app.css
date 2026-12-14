@@ -62,13 +62,85 @@ h1 { font-size: 1.25rem; letter-spacing: 0.02em; }
 h2 { font-size: 1.1rem; }
 
 .top {
+  position: relative;
   display: flex;
   justify-content: space-between;
   gap: 1rem;
   align-items: center;
-  padding: 0.9rem 1.2rem 0.4rem;
+  padding: 1rem 1.2rem 0.55rem;
+  min-height: 5.75rem;
 }
-.brand { display: flex; gap: 0.75rem; align-items: center; }
+.brand {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  position: relative;
+  z-index: 2;
+  min-width: 0;
+  flex: 0 1 auto;
+  background: var(--bg);
+}
+.top-forecast {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+  justify-content: center;
+  max-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+.top-forecast[hidden] { display: none !important; }
+.forecast-day {
+  flex: 0 0 auto;
+  min-width: 4.6rem;
+  padding: 0.35rem 0.55rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-raise) 88%, transparent);
+  text-align: center;
+  line-height: 1.2;
+}
+.forecast-day .dow {
+  display: block;
+  color: var(--muted);
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.forecast-day .icon {
+  display: block;
+  width: 1.55rem;
+  height: 1.55rem;
+  margin: 0.2rem auto 0.1rem;
+}
+.forecast-day .icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.forecast-day .temps {
+  display: block;
+  color: var(--text);
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.forecast-day .temps .lo { color: var(--muted); font-size: 0.82rem; }
+.forecast-day .sky {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+  max-width: 5.4rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin: 0.1rem auto 0;
+}
 .tx-dot {
   width: 0.85rem;
   height: 0.85rem;
@@ -79,6 +151,13 @@ h2 { font-size: 1.1rem; }
 .tx-dot.live { background: var(--local); box-shadow: 0 0 0 4px color-mix(in srgb, var(--local) 20%, transparent); }
 #site-sub { color: var(--muted); font-size: 0.85rem; margin-top: 0.15rem; }
 .top-actions, .node-nav, .fav-tools, .dialog-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; }
+.top-actions {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  background: var(--bg);
+}
 .menu { position: relative; }
 .menu > summary {
   list-style: none;
@@ -437,4 +516,5 @@ body.touch table { font-size: 1rem; }
 @media (max-width: 980px) {
   .layout { grid-template-columns: 1fr; }
   .top { align-items: flex-start; }
+  .top-forecast { display: none !important; }
 }

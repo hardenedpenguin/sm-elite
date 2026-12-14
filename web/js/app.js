@@ -1290,7 +1290,9 @@ const DISPLAY_PARTS = [
   ]],
 ];
 const HEARD_ROWS = [5, 10, 25, 50];
-const display = { hidden: new Set(), heardRows: 5, tempUnit: "F" };
+const FORECAST_DAYS = [0, 5, 7];
+const display = { hidden: new Set(), heardRows: 5, tempUnit: "F", forecastDays: 5 };
+const forecastState = { days: [], location: "", unit: "F" };
 
 function loadDisplay() {
   try {
@@ -1298,6 +1300,7 @@ function loadDisplay() {
     display.hidden = new Set(Array.isArray(saved.hidden) ? saved.hidden : []);
     if (HEARD_ROWS.includes(saved.heardRows)) display.heardRows = saved.heardRows;
     if (saved.tempUnit === "C" || saved.tempUnit === "F") display.tempUnit = saved.tempUnit;
+    if (FORECAST_DAYS.includes(saved.forecastDays)) display.forecastDays = saved.forecastDays;
   } catch {
     localStorage.removeItem(DISPLAY_KEY);
   }
@@ -1309,10 +1312,12 @@ function saveDisplay() {
     hidden: [...display.hidden],
     heardRows: display.heardRows,
     tempUnit: display.tempUnit,
+    forecastDays: display.forecastDays,
   }));
   applyDisplay();
   renderHeard();
   refreshHealth();
+  layoutForecast();
 }
 
 function applyDisplay() {
@@ -1353,6 +1358,7 @@ function openDisplay() {
   }
   $("display-heard-rows").value = String(display.heardRows);
   $("display-temp-unit").value = display.tempUnit;
+  $("display-forecast-days").value = String(display.forecastDays);
   $("display-dialog").showModal();
 }
 
@@ -1367,11 +1373,173 @@ function wireDisplay() {
     display.tempUnit = event.target.value === "C" ? "C" : "F";
     saveDisplay();
   });
+  $("display-forecast-days").addEventListener("change", (event) => {
+    const value = Number(event.target.value);
+    display.forecastDays = FORECAST_DAYS.includes(value) ? value : 5;
+    saveDisplay();
+  });
   $("display-reset").addEventListener("click", () => {
     display.hidden.clear();
+    display.forecastDays = 5;
     saveDisplay();
     openDisplay();
   });
+}
+
+function forecastTemp(value, fromUnit) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  if (fromUnit === display.tempUnit) return String(Math.round(n));
+  if (display.tempUnit === "C") return String(Math.round((n - 32) * 5 / 9));
+  return String(Math.round((n * 9 / 5) + 32));
+}
+
+function forecastDow(date) {
+  const when = new Date(`${date}T12:00:00`);
+  if (Number.isNaN(when.getTime())) return "—";
+  return when.toLocaleDateString(undefined, { weekday: "short" });
+}
+
+/* Fixed weather colors (not theme-tinted): sun gold, cloud slate, rain blue, snow ice, storm bolt. */
+const FORECAST_ICONS = {
+  clear: '<circle cx="12" cy="12" r="4" fill="#F5B400"/><g stroke="#F5B400" stroke-width="1.6" stroke-linecap="round"><path d="M12 2v2.2M12 19.8V22M2 12h2.2M19.8 12H22M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></g>',
+  fair: '<circle cx="9" cy="10" r="3.2" fill="#F5B400"/><path d="M14 15.5a3.5 3.5 0 1 0-.6-6.9A4.4 4.4 0 0 0 6.2 12a3.2 3.2 0 0 0 .3 6.4H14a3.5 3.5 0 0 0 0-2.9z" fill="#9AA8BC"/>',
+  cloudy: '<path d="M17 18.5a4 4 0 1 0-.7-7.9A5.2 5.2 0 0 0 7.2 14a3.8 3.8 0 0 0 .4 7.5H17a4 4 0 0 0 0-3z" fill="#9AA8BC"/>',
+  fog: '<g stroke="#A8B0BE" stroke-width="1.7" stroke-linecap="round"><path d="M4 9h16M5 12.5h14M6 16h12"/></g>',
+  drizzle: '<path d="M17 13.2a3.6 3.6 0 1 0-.6-7.1A4.7 4.7 0 0 0 7.5 9.5a3.4 3.4 0 0 0 .3 6.7H17a3.6 3.6 0 0 0 0-3z" fill="#9AA8BC"/><g stroke="#5BA3E0" stroke-width="1.6" stroke-linecap="round"><path d="M9 18.2v2M12 17.5v2.5M15 18.2v2"/></g>',
+  rain: '<path d="M17 12.5a3.6 3.6 0 1 0-.6-7.1A4.7 4.7 0 0 0 7.5 8.8a3.4 3.4 0 0 0 .3 6.7H17a3.6 3.6 0 0 0 0-3z" fill="#8B9BB0"/><g stroke="#3B8FD9" stroke-width="1.7" stroke-linecap="round"><path d="M8.5 17.2l-1 3M12 16.5l-1.2 3.5M15.5 17.2l-1 3"/></g>',
+  snow: '<path d="M17 12.2a3.6 3.6 0 1 0-.6-7.1A4.7 4.7 0 0 0 7.5 8.5a3.4 3.4 0 0 0 .3 6.7H17a3.6 3.6 0 0 0 0-3z" fill="#A8B8CC"/><g fill="#E8F2FF" stroke="#7EB6E8" stroke-width="0.6"><circle cx="9" cy="18.5" r="1.15"/><circle cx="12" cy="20" r="1.15"/><circle cx="15" cy="18.5" r="1.15"/></g>',
+  showers: '<path d="M17 12.5a3.6 3.6 0 1 0-.6-7.1A4.7 4.7 0 0 0 7.5 8.8a3.4 3.4 0 0 0 .3 6.7H17a3.6 3.6 0 0 0 0-3z" fill="#9AA8BC"/><g stroke="#3B8FD9" stroke-width="1.7" stroke-linecap="round"><path d="M9 16.8l-.8 2.4M12.2 16.2l-1 3M15.2 16.8l-.8 2.4"/></g>',
+  thunder: '<path d="M16.5 11.8a3.4 3.4 0 1 0-.5-6.7A4.5 4.5 0 0 0 7.6 8.2a3.2 3.2 0 0 0 .3 6.3h8.6a3.4 3.4 0 0 0 0-2.7z" fill="#6B7A8F"/><path d="M11.2 12.2h2.4L11 17.8h2.1L10.2 22l3.6-5.6H11.4z" fill="#F5C518"/>',
+};
+
+function forecastIconKind(day) {
+  const code = Number(day.code);
+  if (Number.isFinite(code)) {
+    if (code === 0) return "clear";
+    if (code === 1) return "fair";
+    if (code === 2 || code === 3) return "cloudy";
+    if (code === 45 || code === 48) return "fog";
+    if (code >= 51 && code <= 57) return "drizzle";
+    if (code >= 61 && code <= 67) return "rain";
+    if (code >= 71 && code <= 77) return "snow";
+    if (code >= 80 && code <= 82) return "showers";
+    if (code === 85 || code === 86) return "snow";
+    if (code >= 95) return "thunder";
+  }
+  const label = String(day.label || "").toLowerCase();
+  if (/thunder|t-?storm|lightning/.test(label)) return "thunder";
+  if (/snow|sleet|ice|blizzard/.test(label)) return "snow";
+  if (/fog|haze|mist/.test(label)) return "fog";
+  if (/drizzle/.test(label)) return "drizzle";
+  if (/shower/.test(label)) return "showers";
+  if (/rain|precip/.test(label)) return "rain";
+  if (/cloud|overcast/.test(label)) return "cloudy";
+  if (/partly|mostly sunny|fair/.test(label)) return "fair";
+  if (/sun|clear/.test(label)) return "clear";
+  return "cloudy";
+}
+
+function forecastIcon(day) {
+  const kind = forecastIconKind(day);
+  const wrap = document.createElement("span");
+  wrap.className = "icon";
+  wrap.setAttribute("aria-hidden", "true");
+  wrap.innerHTML = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">${FORECAST_ICONS[kind] || FORECAST_ICONS.cloudy}</svg>`;
+  return wrap;
+}
+
+function renderForecastDays(limit) {
+  const host = $("forecast");
+  host.replaceChildren();
+  for (const day of forecastState.days.slice(0, limit)) {
+    const cell = document.createElement("div");
+    cell.className = "forecast-day";
+    const dow = document.createElement("span");
+    dow.className = "dow";
+    dow.textContent = forecastDow(day.date);
+    const temps = document.createElement("span");
+    temps.className = "temps";
+    temps.append(
+      document.createTextNode(`${forecastTemp(day.high, forecastState.unit)}° `),
+    );
+    const lo = document.createElement("span");
+    lo.className = "lo";
+    lo.textContent = `${forecastTemp(day.low, forecastState.unit)}°`;
+    temps.append(lo);
+    const sky = document.createElement("span");
+    sky.className = "sky";
+    sky.textContent = day.label || "—";
+    sky.title = day.label || "";
+    cell.append(dow, forecastIcon(day), temps, sky);
+    host.append(cell);
+  }
+}
+
+function layoutForecast() {
+  const host = $("forecast");
+  const top = document.querySelector(".top");
+  const brand = top?.querySelector(".brand");
+  const actions = top?.querySelector(".top-actions");
+  if (!host || !top || !brand || !actions) return;
+
+  const want = display.forecastDays;
+  if (!want || !forecastState.days.length || window.matchMedia("(max-width: 980px)").matches) {
+    host.hidden = true;
+    host.style.maxWidth = "0";
+    host.replaceChildren();
+    return;
+  }
+
+  const gap = 40;
+  const available = Math.floor(top.clientWidth - brand.offsetWidth - actions.offsetWidth - gap);
+  if (available < 120) {
+    host.hidden = true;
+    host.style.maxWidth = "0";
+    host.replaceChildren();
+    return;
+  }
+
+  host.hidden = false;
+  host.style.maxWidth = `${available}px`;
+  let show = Math.min(want, forecastState.days.length);
+  renderForecastDays(show);
+  while (show > 1 && host.scrollWidth > available) {
+    show -= 1;
+    renderForecastDays(show);
+  }
+  if (host.scrollWidth > available) {
+    host.hidden = true;
+    host.style.maxWidth = "0";
+    host.replaceChildren();
+  }
+  host.title = forecastState.location ? `Forecast · ${forecastState.location}` : "Forecast";
+}
+
+async function refreshForecast() {
+  try {
+    const data = await api("/api/forecast");
+    forecastState.days = Array.isArray(data.days) ? data.days : [];
+    forecastState.location = data.location || "";
+    forecastState.unit = data.unit === "C" ? "C" : "F";
+  } catch {
+    forecastState.days = [];
+    forecastState.location = "";
+  }
+  layoutForecast();
+}
+
+function wireForecast() {
+  const top = document.querySelector(".top");
+  if (top && typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(() => layoutForecast());
+    observer.observe(top);
+    const brand = top.querySelector(".brand");
+    const actions = top.querySelector(".top-actions");
+    if (brand) observer.observe(brand);
+    if (actions) observer.observe(actions);
+  }
+  window.addEventListener("resize", layoutForecast);
 }
 
 async function loadFavorites(file) {
@@ -3038,13 +3206,16 @@ async function boot() {
   wireDvswitch();
   wireSystem();
   wireAlerts();
+  wireForecast();
   if (state.boot.needs_setup) $("setup-dialog").showModal();
   // A logged-out page on a login-only site would only be refused; login reloads the page.
   if (state.boot.public !== "none" || state.boot.user) connectSocket();
   if (state.favFile) await loadFavorites(state.favFile);
   await loadHeard();
   refreshHealth();
+  refreshForecast();
   setInterval(refreshHealth, 15000);
+  setInterval(refreshForecast, 30 * 60 * 1000);
   setInterval(() => {
     if (state.selected.some((id) => (state.heardLive.get(id) || []).length)) renderHeard();
   }, 1000);

@@ -21,6 +21,7 @@
         <p id="site-sub"></p>
       </div>
     </div>
+    <div id="forecast" class="top-forecast" hidden aria-label="Forecast"></div>
     <div class="top-actions">
       <span id="health" class="pill">…</span>
       <details class="menu" id="settings-menu">
@@ -344,6 +345,14 @@
         <option value="C">Celsius (°C)</option>
       </select>
     </label>
+    <label class="inline">Header forecast
+      <select id="display-forecast-days">
+        <option value="5">5-day</option>
+        <option value="7">7-day</option>
+        <option value="0">Off</option>
+      </select>
+    </label>
+    <p class="hint">Centered in the top bar when there is room. It never pushes Settings or Log in; on a narrow window it hides instead.</p>
     <div class="dialog-actions">
       <button type="button" id="display-reset" class="ghost">Show everything</button>
       <button type="button" id="display-close">Done</button>

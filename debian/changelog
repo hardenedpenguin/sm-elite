@@ -1,3 +1,11 @@
+sm-elite (0.2.26) unstable; urgency=medium
+
+  * Dashboard: optional 5- or 7-day forecast strip in the top bar from
+    node_info.ini weather settings; Open-Meteo primary with NWS fallback;
+    strip shrinks or hides so Settings and Log in never move.
+
+ -- Jory A. Pratt <geekypenguin@gmail.com>  Mon, 14 Dec 2026 15:19:54 -0600
+
 sm-elite (0.2.25) unstable; urgency=medium
 
   * License: switch from MIT to Apache License 2.0; add NOTICE and

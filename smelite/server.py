@@ -25,7 +25,7 @@ from .config import node_order
 from .favorites import Favorite, add_favorite, list_files, load_file, remove_favorite, save_file
 from .monitor import Engine
 from .schedule import ACTIONS as SCHEDULE_ACTIONS, Job, validate
-from . import sysinfo
+from . import forecast, sysinfo
 from .sounds import MAX_UPLOAD_BYTES, SCOPES
 
 log = logging.getLogger("smelite")
@@ -57,6 +57,7 @@ def create_app(engine: Engine) -> web.Application:
     app.router.add_get("/", index)
     app.router.add_get("/api/bootstrap", bootstrap)
     app.router.add_get("/api/health", health)
+    app.router.add_get("/api/forecast", forecast_get)
     app.router.add_post("/api/setup", setup)
     app.router.add_post("/api/login", login)
     app.router.add_post("/api/logout", logout)
@@ -228,7 +229,7 @@ async def guard(request: web.Request, handler):
         if _cross_origin(request):
             return web.json_response({"error": "cross-origin request was rejected"}, status=403)
     if engine.settings.public == "none" and request.path.startswith("/api/"):
-        open_paths = {"/api/bootstrap", "/api/health", "/api/login", "/api/setup"}
+        open_paths = {"/api/bootstrap", "/api/health", "/api/forecast", "/api/login", "/api/setup"}
         if request.path not in open_paths and request["user"] is None:
             return web.json_response({"error": "login required"}, status=401)
     try:
@@ -387,6 +388,13 @@ async def health(request: web.Request) -> web.Response:
         "watching": sorted(engine.hub.wanted()),
         "host": _host_facts(),
     })
+
+
+async def forecast_get(request: web.Request) -> web.Response:
+    """Daily forecast for the header strip; location from node_info.ini weather settings."""
+    engine: Engine = request.app["engine"]
+    payload = await forecast.fetch_forecast(session=engine.http, demo=engine.settings.demo)
+    return web.json_response(payload)
 
 
 FAILURE_WINDOW = 300
