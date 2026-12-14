@@ -118,6 +118,73 @@ class ForecastHelperTests(unittest.TestCase):
         self.assertEqual(payload["days"], nws_days)
         nws.assert_awaited_once()
 
+    def test_us_zip_uses_nominatim_when_open_meteo_geocode_fails(self):
+        import asyncio
+
+        forecast._cache.clear()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "node_info.ini"
+            path.write_text(
+                "[general]\nWX_CODE = 77511\nWX_LOCATION = Alvin, Texas\nTEMP_UNIT = F\n",
+                encoding="utf-8",
+            )
+            nws_days = [
+                {"date": "2026-12-14", "high": 70, "low": 50, "label": "Sunny", "code": None},
+            ]
+            with mock.patch.object(
+                forecast, "_geocode_open_meteo", mock.AsyncMock(return_value=None)
+            ), mock.patch.object(
+                forecast,
+                "_geocode_us_zip",
+                mock.AsyncMock(return_value=(29.42, -95.26, "Alvin, Texas")),
+            ) as zip_geo, mock.patch.object(
+                forecast, "_fetch_open_meteo", mock.AsyncMock(return_value=None)
+            ), mock.patch.object(
+                forecast, "_fetch_nws", mock.AsyncMock(return_value=nws_days)
+            ) as nws:
+                payload = asyncio.run(forecast.fetch_forecast(node_info=path, demo=False))
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["source"], "nws")
+        zip_geo.assert_awaited()
+        nws.assert_awaited_once()
+
+    def test_redirect_off_allowlist_is_refused(self):
+        import asyncio
+
+        class FakeResponse:
+            def __init__(self, status, headers=None, url="https://api.weather.gov/points/1,2"):
+                self.status = status
+                self.headers = headers or {}
+                self.url = mock.Mock(host=urlparse_host(url), __str__=lambda self: url)
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def json(self, content_type=None):
+                return {"ok": True}
+
+        def urlparse_host(url):
+            from urllib.parse import urlparse
+
+            return urlparse(url).hostname
+
+        calls = {"n": 0}
+
+        def fake_get(url, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return FakeResponse(302, {"Location": "https://evil.example/steal"}, url)
+            return FakeResponse(200)
+
+        session = mock.Mock()
+        session.get = fake_get
+        data = asyncio.run(forecast._get_json(session, "https://api.weather.gov/points/1,2"))
+        self.assertIsNone(data)
+        self.assertEqual(calls["n"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

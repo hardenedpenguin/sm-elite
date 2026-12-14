@@ -19,7 +19,7 @@ import time
 from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urljoin, urlparse
 
 import aiohttp
 
@@ -29,16 +29,20 @@ NODE_INFO = Path(os.environ.get("SMELITE_NODE_INFO", "/etc/sm-elite/node_info.in
 GPS_FIX = Path(os.environ.get("SAYTIME_TMP", "/tmp")) / "saytime-gps-fix.json"
 CACHE_TTL = 30 * 60
 GEOCODE_TTL = 7 * 24 * 3600
+MAX_REDIRECTS = 3
 FORECAST_HOSTS = frozenset({
     "api.open-meteo.com",
     "geocoding-api.open-meteo.com",
     "api.weather.gov",
+    "nominatim.openstreetmap.org",
 })
 USER_AGENT = "SM-Elite/0.2 (https://github.com/hardenedpenguin/sm-elite; weather@localhost)"
 PLACEHOLDER_CODES = frozenset({"", "00000", "0", "none", "n/a"})
 COORD_RE = re.compile(
     r"^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$"
 )
+US_ZIP_RE = re.compile(r"^\d{5}(?:-\d{4})?$")
+REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 
 # WMO weather interpretation codes → short header labels.
 _WMO_LABELS = {
@@ -159,41 +163,51 @@ def _to_unit(temp: float, from_unit: str, to_unit: str) -> float:
     return (temp * 9.0 / 5.0) + 32.0
 
 
-async def _get_json(session: aiohttp.ClientSession, url: str) -> dict | None:
-    """GET JSON from an allowlisted forecast host.
-
-    Redirects are followed only while the final host stays on the allowlist.
-    """
+def _https_allowlisted(url: str) -> bool:
     parsed = urlparse(url)
-    if (parsed.scheme or "").lower() != "https" or (parsed.hostname or "").lower() not in FORECAST_HOSTS:
-        log.warning("forecast: refused URL host %s", parsed.hostname)
-        return None
+    host = (parsed.hostname or "").lower()
+    return (parsed.scheme or "").lower() == "https" and host in FORECAST_HOSTS
+
+
+async def _get_json(session: aiohttp.ClientSession, url: str) -> dict | None:
+    """GET JSON from an allowlisted host; validate every redirect hop before following."""
+    current = url
     try:
-        async with session.get(
-            url,
-            headers={"User-Agent": USER_AGENT, "Accept": "application/geo+json, application/json"},
-            allow_redirects=True,
-            max_redirects=3,
-        ) as response:
-            if response.status != 200:
-                log.warning("forecast: %s returned %s", url.split("?", 1)[0], response.status)
+        for _ in range(MAX_REDIRECTS + 1):
+            if not _https_allowlisted(current):
+                log.warning("forecast: refused URL host %s", urlparse(current).hostname)
                 return None
-            host = (response.url.host or "").lower()
-            if host not in FORECAST_HOSTS:
-                log.warning("forecast: refused unexpected host %s", host)
-                return None
-            data = await response.json(content_type=None)
+            async with session.get(
+                current,
+                headers={"User-Agent": USER_AGENT, "Accept": "application/geo+json, application/json"},
+                allow_redirects=False,
+            ) as response:
+                if response.status in REDIRECT_STATUSES:
+                    location = response.headers.get("Location")
+                    if not location:
+                        log.warning("forecast: redirect without Location from %s", current.split("?", 1)[0])
+                        return None
+                    current = urljoin(current, location)
+                    continue
+                if response.status != 200:
+                    log.warning("forecast: %s returned %s", current.split("?", 1)[0], response.status)
+                    return None
+                if not _https_allowlisted(str(response.url)):
+                    log.warning("forecast: refused unexpected host %s", response.url.host)
+                    return None
+                data = await response.json(content_type=None)
+                return data if isinstance(data, dict) else None
     except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
         log.warning("forecast: request failed: %s", exc)
         return None
-    return data if isinstance(data, dict) else None
+    log.warning("forecast: too many redirects for %s", url.split("?", 1)[0])
+    return None
 
 
-async def _geocode(session: aiohttp.ClientSession, query: str) -> tuple[float, float, str] | None:
-    key = f"geo:{query.lower()}"
-    cached = _cache_get(key, GEOCODE_TTL)
-    if cached:
-        return cached["lat"], cached["lon"], cached["name"]
+async def _geocode_open_meteo(
+    session: aiohttp.ClientSession,
+    query: str,
+) -> tuple[float, float, str] | None:
     url = (
         "https://geocoding-api.open-meteo.com/v1/search"
         f"?name={quote(query)}&count=1&language=en&format=json"
@@ -212,8 +226,81 @@ async def _geocode(session: aiohttp.ClientSession, query: str) -> tuple[float, f
     admin = row.get("admin1")
     if admin:
         name = f"{name}, {admin}"
-    _cache_put(key, {"lat": lat, "lon": lon, "name": name})
     return lat, lon, name
+
+
+async def _get_json_list(session: aiohttp.ClientSession, url: str) -> list | None:
+    """Like ``_get_json`` but for endpoints that return a JSON array (Nominatim)."""
+    current = url
+    try:
+        for _ in range(MAX_REDIRECTS + 1):
+            if not _https_allowlisted(current):
+                log.warning("forecast: refused URL host %s", urlparse(current).hostname)
+                return None
+            async with session.get(
+                current,
+                headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+                allow_redirects=False,
+            ) as response:
+                if response.status in REDIRECT_STATUSES:
+                    location = response.headers.get("Location")
+                    if not location:
+                        return None
+                    current = urljoin(current, location)
+                    continue
+                if response.status != 200:
+                    log.warning("forecast: %s returned %s", current.split("?", 1)[0], response.status)
+                    return None
+                if not _https_allowlisted(str(response.url)):
+                    return None
+                data = await response.json(content_type=None)
+                return data if isinstance(data, list) else None
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
+        log.warning("forecast: request failed: %s", exc)
+        return None
+    log.warning("forecast: too many redirects for %s", url.split("?", 1)[0])
+    return None
+
+
+async def _geocode_us_zip(
+    session: aiohttp.ClientSession,
+    zip_code: str,
+    label: str = "",
+) -> tuple[float, float, str] | None:
+    """Resolve a US ZIP via Nominatim when Open-Meteo geocoding is unavailable."""
+    postal = zip_code.split("-", 1)[0]
+    url = (
+        "https://nominatim.openstreetmap.org/search"
+        f"?postalcode={quote(postal)}&country=us&format=json&limit=1"
+    )
+    rows = await _get_json_list(session, url)
+    if not rows:
+        return None
+    row = rows[0]
+    if not isinstance(row, dict):
+        return None
+    try:
+        lat = float(row["lat"])
+        lon = float(row["lon"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    name = label or str(row.get("display_name") or zip_code).split(",")[0]
+    return lat, lon, name
+
+
+async def _geocode(session: aiohttp.ClientSession, query: str) -> tuple[float, float, str] | None:
+    key = f"geo:{query.lower()}"
+    cached = _cache_get(key, GEOCODE_TTL)
+    if cached:
+        return cached["lat"], cached["lon"], cached["name"]
+    hit = await _geocode_open_meteo(session, query)
+    if not hit and US_ZIP_RE.match(query.strip()):
+        # Keep NWS reachable for US ZIPs when Open-Meteo geocoding is down.
+        hit = await _geocode_us_zip(session, query.strip())
+    if hit:
+        _cache_put(key, {"lat": hit[0], "lon": hit[1], "name": hit[2]})
+        return hit
+    return None
 
 
 async def _resolve_location(
