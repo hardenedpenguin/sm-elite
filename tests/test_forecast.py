@@ -94,7 +94,40 @@ class ForecastHelperTests(unittest.TestCase):
         self.assertEqual(len(days), 2)
         self.assertEqual(days[0], {"date": "2026-12-14", "high": 72, "low": 54, "label": "Partly Cloudy", "code": None})
         self.assertEqual(days[1]["high"], 68)
+        self.assertIsNone(days[1]["low"])
         self.assertEqual(days[1]["label"], "Showers")
+
+    def test_nws_single_night_period_has_no_fake_high(self):
+        periods = [
+            {
+                "startTime": "2026-12-14T18:00:00-06:00",
+                "isDaytime": False,
+                "temperature": 48,
+                "temperatureUnit": "F",
+                "shortForecast": "Clear",
+            },
+        ]
+        days = forecast._nws_days(periods, "F")
+        self.assertEqual(days, [{"date": "2026-12-14", "high": None, "low": 48, "label": "Clear", "code": None}])
+
+    def test_coordinate_location_is_not_echoed_to_clients(self):
+        import asyncio
+
+        forecast._cache.clear()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "node_info.ini"
+            path.write_text(
+                "[general]\nWX_CODE = 29.42,-95.26\nTEMP_UNIT = F\n",
+                encoding="utf-8",
+            )
+            sample = [{"date": "2026-12-14", "high": 70, "low": 50, "label": "Sunny", "code": None}]
+            with mock.patch.object(
+                forecast, "_fetch_open_meteo", mock.AsyncMock(return_value=sample)
+            ):
+                payload = asyncio.run(forecast.fetch_forecast(node_info=path, demo=False))
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["location"], "")
+        self.assertIsNone(forecast._parse_coords(payload["location"] or ""))
 
     def test_open_meteo_failure_falls_back_to_nws(self):
         import asyncio

@@ -314,11 +314,12 @@ async def _resolve_location(
     if use_gps:
         gps = _gps_coords()
         if gps:
-            return gps[0], gps[1], label or f"{gps[0]:.2f}, {gps[1]:.2f}"
+            # Never put raw coordinates in the client-facing location string.
+            return gps[0], gps[1], label
 
     coords = _parse_coords(code)
     if coords:
-        return coords[0], coords[1], label or code
+        return coords[0], coords[1], label
 
     if code.lower() in PLACEHOLDER_CODES:
         if label:
@@ -362,7 +363,11 @@ def _daily_days(daily: dict) -> list[dict]:
 
 
 def _nws_days(periods: list, unit: str) -> list[dict]:
-    """Fold NWS 12-hour periods into up to seven calendar days."""
+    """Fold NWS 12-hour periods into up to seven calendar days.
+
+    Daytime and nighttime temps stay separate so a single period does not
+    become both the high and the low.
+    """
     buckets: OrderedDict[str, dict] = OrderedDict()
     for period in periods:
         if not isinstance(period, dict):
@@ -375,7 +380,9 @@ def _nws_days(periods: list, unit: str) -> list[dict]:
         date = when.date().isoformat()
         if date not in buckets and len(buckets) >= 7:
             break
-        bucket = buckets.setdefault(date, {"temps": [], "day_label": "", "any_label": ""})
+        bucket = buckets.setdefault(
+            date, {"day": None, "night": None, "day_label": "", "night_label": ""}
+        )
         temp = period.get("temperature")
         try:
             value = float(temp)
@@ -384,23 +391,29 @@ def _nws_days(periods: list, unit: str) -> list[dict]:
         if not math.isfinite(value):
             continue
         from_unit = "C" if str(period.get("temperatureUnit") or "F").upper().startswith("C") else "F"
-        bucket["temps"].append(_to_unit(value, from_unit, unit))
+        converted = _to_unit(value, from_unit, unit)
         label = _short_label(period.get("shortForecast") or period.get("name"))
         if period.get("isDaytime"):
+            bucket["day"] = converted
             bucket["day_label"] = label
-        elif not bucket["any_label"]:
-            bucket["any_label"] = label
+        else:
+            bucket["night"] = converted
+            if not bucket["night_label"]:
+                bucket["night_label"] = label
 
     days: list[dict] = []
     for date, bucket in buckets.items():
-        temps = bucket["temps"]
-        if not temps:
+        day = bucket["day"]
+        night = bucket["night"]
+        if day is None and night is None:
             continue
+        high = round(day) if day is not None else None
+        low = round(night) if night is not None else None
         days.append({
             "date": date,
-            "high": round(max(temps)),
-            "low": round(min(temps)),
-            "label": bucket["day_label"] or bucket["any_label"] or "—",
+            "high": high,
+            "low": low,
+            "label": bucket["day_label"] or bucket["night_label"] or "—",
             "code": None,
         })
     return days

@@ -1460,13 +1460,22 @@ function renderForecastDays(limit) {
     dow.textContent = forecastDow(day.date);
     const temps = document.createElement("span");
     temps.className = "temps";
-    temps.append(
-      document.createTextNode(`${forecastTemp(day.high, forecastState.unit)}° `),
-    );
-    const lo = document.createElement("span");
-    lo.className = "lo";
-    lo.textContent = `${forecastTemp(day.low, forecastState.unit)}°`;
-    temps.append(lo);
+    if (day.high != null && day.low != null) {
+      temps.append(document.createTextNode(`${forecastTemp(day.high, forecastState.unit)}° `));
+      const lo = document.createElement("span");
+      lo.className = "lo";
+      lo.textContent = `${forecastTemp(day.low, forecastState.unit)}°`;
+      temps.append(lo);
+    } else if (day.high != null) {
+      temps.textContent = `${forecastTemp(day.high, forecastState.unit)}°`;
+    } else if (day.low != null) {
+      const lo = document.createElement("span");
+      lo.className = "lo";
+      lo.textContent = `${forecastTemp(day.low, forecastState.unit)}°`;
+      temps.append(lo);
+    } else {
+      temps.textContent = "—";
+    }
     const sky = document.createElement("span");
     sky.className = "sky";
     sky.textContent = day.label || "—";
