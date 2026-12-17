@@ -2001,13 +2001,34 @@ async function openSounds() {
   $("sound-upload-hint").textContent = `MP3 or WAV, up to ${info.max_upload_mb} MB and 10 minutes. It is saved under announcements/ with this name.`;
   const voice = $("tts-voice");
   const kept = voice.value;
-  voice.replaceChildren(...info.voices.map((name) => new Option(name.replace(/^[a-z]{2}_[A-Z]{2}-/, "").replace(/-/g, " "), name)));
+  voice.replaceChildren(...ttsVoiceOptions().map((item) => new Option(item.label, item.id)));
   if (info.voices.includes(kept)) voice.value = kept;
+  fillTtsSpeakers();
   $("tts-text").maxLength = info.max_chars;
   updateTtsCount();
   renderSoundList();
   soundsStatus("");
   $("sounds-dialog").showModal();
+}
+
+function ttsVoiceOptions() {
+  const info = sounds_state.info || {};
+  return info.voice_options || (info.voices || []).map((name) => ({
+    id: name, label: name.replace(/^[a-z]{2}_[A-Z]{2}-/, "").replace(/-/g, " "), speakers: [],
+  }));
+}
+
+function fillTtsSpeakers() {
+  const speaker = $("tts-speaker");
+  const kept = speaker.value;
+  const speakers = ttsVoiceOptions().find((item) => item.id === $("tts-voice").value)?.speakers || [];
+  speaker.replaceChildren(new Option("Voice default", ""), ...speakers.map((item) => new Option(item.label, item.id)));
+  if (speakers.some((item) => item.id === kept)) speaker.value = kept;
+  $("tts-speaker-wrap").hidden = !speakers.length;
+}
+
+function ttsVoiceBody() {
+  return { voice: $("tts-voice").value, speaker: $("tts-speaker").value, speed: $("tts-speed").value };
 }
 
 function updateTtsCount() {
@@ -2047,7 +2068,7 @@ async function speakText() {
   try {
     const result = await api("/api/sounds/speak", {
       method: "POST",
-      body: { node: sounds_state.node, text, voice: $("tts-voice").value, scope: soundScope(), mode: soundMode() },
+      body: { node: sounds_state.node, text, ...ttsVoiceBody(), scope: soundScope(), mode: soundMode() },
     });
     soundsStatus(playingNote(`the announcement (${result.seconds}s)`, result));
   } catch (error) {
@@ -2081,7 +2102,7 @@ async function saveSound() {
   if (exists && !confirm(`Replace the saved announcement "${name}"?`)) return;
   soundsStatus("Saving…");
   try {
-    const result = await api("/api/sounds/save", { method: "POST", body: { name, text, voice: $("tts-voice").value } });
+    const result = await api("/api/sounds/save", { method: "POST", body: { name, text, ...ttsVoiceBody() } });
     sounds_state.info.library = result.library;
     renderSoundList();
     soundsStatus(`Saved ${result.saved.name}. It can be played from the list below.`);
@@ -2142,6 +2163,7 @@ function wireSounds() {
   $("sounds-close").addEventListener("click", () => $("sounds-dialog").close());
   $("sounds-node").addEventListener("change", (event) => setSoundsNode(event.target.value));
   $("tts-text").addEventListener("input", updateTtsCount);
+  $("tts-voice").addEventListener("change", fillTtsSpeakers);
   $("tts-speak").addEventListener("click", speakText);
   $("tts-save-btn").addEventListener("click", saveSound);
   const upload = $("sound-upload");

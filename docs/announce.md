@@ -7,6 +7,12 @@ Operators open **Announce** in the control bar to type text and play it with Pip
 - **Polite** (the default) waits until nobody is talking on the node, neither on its own receiver nor on a link, and plays once it has been quiet for a moment. If the node stays busy for 5 minutes it gives up, and the [action log](action-log.md) says so. Only one announcement can wait per node at a time.
 - **Priority** plays right away, on top of whoever is talking.
 
+## Voice, speaker, and speed
+
+Next to the text, **Voice** picks an installed voice, **Speed** says it faster or slower than the voice's own pace, and **Speaker** (shown only for voices trained on several speakers) picks one of them. Saving an announcement keeps the voice, speaker, and speed it was made with.
+
+With asl3-tts 3.x the Voice menu also lists its presets: **Male**, **Female** (once `asl3-tts-voice-kristin` is installed), and **Custom** when `asl3-tts.conf` sets up a custom voice. A preset uses the speaker and speed set for it in that file unless Speaker or Speed picks another.
+
 ## Saving and uploading sounds
 
 Admins can save typed text as an announcement, or upload their own recording: pick an MP3 or WAV file (up to 20 MB and 10 minutes), give it a name of lowercase letters, numbers, `-`, and `_`, and press **Upload**. Both kinds land in `/usr/local/share/asterisk/sounds/announcements/` as 8 kHz mu-law, show up in the list of saved sounds, and can be deleted there. Uploading a name that already exists replaces it after asking.

@@ -50,21 +50,32 @@ class ConfigTests(unittest.TestCase):
             with mock.patch.object(config, "ASL3TTS_CONF", root / "missing.conf"):
                 settings = load_settings(ini)
             self.assertEqual(settings.voices_dir, Path("/var/lib/piper-tts"))
-            self.assertEqual(settings.tts_default_voice, "en_US-norman-medium")
+            self.assertEqual(settings.tts_default_voice, "male")
+            self.assertEqual(settings.tts_presets, {"male": "en_US-norman-medium", "female": "en_US-kristin-medium"})
             self.assertEqual(settings.tts_engine, "auto")
 
             conf.write_text("[voice]\nvoice_dir = /srv/voices ; local\ndefault = female\n")
             with mock.patch.object(config, "ASL3TTS_CONF", conf):
                 settings = load_settings(ini)
             self.assertEqual(settings.voices_dir, Path("/srv/voices"))
-            self.assertEqual(settings.tts_default_voice, "en_US-kristin-medium")
+            self.assertEqual(settings.tts_default_voice, "female")
+            self.assertNotIn("custom", settings.tts_presets)
+
+            conf.write_text("[voice]\ndefault = custom\n")
+            with mock.patch.object(config, "ASL3TTS_CONF", conf):
+                self.assertEqual(load_settings(ini).tts_default_voice, "male")
+
+            conf.write_text("[voice]\ndefault = en_US-ryan-low.onnx\n")
+            with mock.patch.object(config, "ASL3TTS_CONF", conf):
+                self.assertEqual(load_settings(ini).tts_default_voice, "en_US-ryan-low")
 
             conf.write_text("[voice]\ndefault = custom\ncustom_voice = /srv/voices/en_GB-alan-low.onnx\n")
             ini.write_text("[server]\ndemo = yes\ndata_dir = data\n[sounds]\nvoices = /opt/v\nengine = Piper\n")
             with mock.patch.object(config, "ASL3TTS_CONF", conf):
                 settings = load_settings(ini)
             self.assertEqual(settings.voices_dir, Path("/opt/v"))
-            self.assertEqual(settings.tts_default_voice, "en_GB-alan-low")
+            self.assertEqual(settings.tts_default_voice, "custom")
+            self.assertEqual(settings.tts_presets["custom"], "en_GB-alan-low")
             self.assertEqual(settings.tts_engine, "piper")
 
             ini.write_text("[server]\ndemo = yes\ndata_dir = data\n[sounds]\nengine = espeak\n")

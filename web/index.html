@@ -198,6 +198,16 @@
       <p id="tts-count" class="hint"></p>
       <div class="file-bar">
         <label class="inline">Voice <select id="tts-voice"></select></label>
+        <label class="inline" id="tts-speaker-wrap" hidden>Speaker <select id="tts-speaker"></select></label>
+        <label class="inline">Speed
+          <select id="tts-speed">
+            <option value="0.75">Much faster</option>
+            <option value="0.9">Faster</option>
+            <option value="" selected>Normal</option>
+            <option value="1.15">Slower</option>
+            <option value="1.35">Much slower</option>
+          </select>
+        </label>
         <button type="button" id="tts-speak">Speak</button>
       </div>
       <div id="tts-save" class="file-bar" hidden>

@@ -17,7 +17,9 @@ raw mu-law audio.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -38,6 +40,10 @@ UPLOAD_TYPES = {".mp3": "mp3", ".wav": "wav"}
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_SECONDS = 600
 POLITE_WAIT = 300
+# Piper length scale: below 1.0 speaks faster, above 1.0 slower.
+MIN_LENGTH_SCALE = 0.5
+MAX_LENGTH_SCALE = 2.0
+MAX_SPEAKERS = 1000
 # sox decodes files from the browser, so it gets a CPU, memory, and output cap.
 SOX_LIMITS = ("--cpu=60", f"--as={512 * 1024 * 1024}", f"--fsize={8000 * (MAX_SECONDS + 2)}")
 
@@ -143,6 +149,7 @@ class Sounds:
         self.asl_tts = getattr(settings, "asl_tts", "/usr/bin/asl-tts")
         self.engine_choice = getattr(settings, "tts_engine", "auto")
         self.default_voice = getattr(settings, "tts_default_voice", "")
+        self.presets = dict(getattr(settings, "tts_presets", {}) or {})
         self.sox = settings.sox
         self.max_chars = settings.tts_max_chars
         self.helper = helper
@@ -165,18 +172,71 @@ class Sounds:
             return True
         return self.engine() is not None and os.access(self.sox, os.X_OK) and bool(self.voices())
 
-    def voices(self) -> list[str]:
+    def _installed(self) -> list[str]:
         if self.demo:
             return ["en_US-amy-low", "en_US-ryan-low"]
         try:
             models = sorted(self.voices_dir.glob("*.onnx"))
         except OSError:
             return []
-        names = [model.stem for model in models if model.with_name(model.name + ".json").exists()]
-        if self.default_voice in names:
-            names.remove(self.default_voice)
-            names.insert(0, self.default_voice)
-        return names
+        return [model.stem for model in models if model.with_name(model.name + ".json").exists()]
+
+    def _presets(self, installed: list[str]) -> dict[str, str]:
+        """asl3-tts presets (male, female, custom) whose voice is installed."""
+        if self.demo or self.engine() != "asl-tts":
+            return {}
+        return {name: voice for name, voice in self.presets.items() if voice in installed}
+
+    def speakers(self, voice: str) -> list[dict]:
+        """Speakers of a multi-speaker voice as ``{"id", "label"}``; [] for one speaker."""
+        if self.demo:
+            return [{"id": "0", "label": "p225"}, {"id": "1", "label": "p226"}] if voice == "en_US-ryan-low" else []
+        try:
+            info = json.loads((self.voices_dir / f"{voice}.onnx.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        if not isinstance(info, dict):
+            return []
+        id_map = info.get("speaker_id_map") or {}
+        count = info.get("num_speakers") or len(id_map) or 1
+        if not isinstance(count, int) or count < 2:
+            return []
+        if isinstance(id_map, dict) and id_map:
+            pairs = sorted((sid, str(name)) for name, sid in id_map.items() if isinstance(sid, int))
+            return [{"id": str(sid), "label": name} for sid, name in pairs]
+        return [{"id": str(sid), "label": f"Speaker {sid}"} for sid in range(min(count, MAX_SPEAKERS))]
+
+    def voice_options(self) -> list[dict]:
+        """Voices for the Announce menu, the default first: ``{"id", "label", "speakers"}``."""
+        installed = self._installed()
+        presets = self._presets(installed)
+        options = [
+            {"id": name, "label": f"{name.title()} ({_voice_label(voice)})", "speakers": self.speakers(voice)}
+            for name, voice in presets.items()
+        ] + [{"id": voice, "label": _voice_label(voice), "speakers": self.speakers(voice)} for voice in installed]
+        default = self.default_voice
+        if default not in presets:
+            default = self.presets.get(default, default)
+        for index, option in enumerate(options):
+            if option["id"] == default:
+                options.insert(0, options.pop(index))
+                break
+        return options
+
+    def voices(self) -> list[str]:
+        return [option["id"] for option in self.voice_options()]
+
+    def _voice_settings(self, voice: str, speaker: str | None, speed) -> tuple[str, str, str]:
+        """Check a request's voice, speaker and speed; return (model voice, speaker id, length scale)."""
+        installed = self._installed()
+        presets = self._presets(installed)
+        model_voice = presets.get(voice, voice)
+        if voice not in presets and voice not in installed:
+            raise SoundError("pick one of the installed voices")
+        speaker = str(speaker or "").strip()
+        if speaker and speaker not in {item["id"] for item in self.speakers(model_voice)}:
+            raise SoundError("pick one of this voice's speakers")
+        return model_voice, speaker, _length_scale(speed)
 
     def library(self) -> list[dict]:
         if self.demo:
@@ -208,11 +268,14 @@ class Sounds:
             raise SoundError("that sound is not in the library")
         return str(self.dir / name)
 
-    async def speak(self, text: str, voice: str) -> tuple[str, float]:
-        """Render ``text`` and return (path without extension, seconds)."""
+    async def speak(self, text: str, voice: str, speaker: str | None = None, speed=None) -> tuple[str, float]:
+        """Render ``text`` and return (path without extension, seconds).
+
+        ``speaker`` is a speaker id from ``speakers()``; ``speed`` is piper's
+        length scale (below 1.0 is faster). Both default to the voice's own.
+        """
         text = clean_text(text, self.max_chars)
-        if voice not in self.voices():
-            raise SoundError("pick one of the installed voices")
+        model_voice, speaker, length = self._voice_settings(voice, speaker, speed)
         if self.demo:
             return str(tts_dir() / "demo"), round(len(text) / 14, 1)
         engine = self.engine()
@@ -227,16 +290,20 @@ class Sounds:
             os.unlink(base)
             wav, ulaw = base + ".wav", base + ".ul"
             try:
-                model = self.voices_dir / f"{voice}.onnx"
+                model = self.voices_dir / f"{model_voice}.onnx"
                 if engine == "asl-tts":
-                    # A path for -v so asl-tts uses the voice listed from voices_dir.
-                    await self._run(
-                        [self.asl_tts, "-i", "-", "-f", base, "-F", "ul", "-v", str(model)],
-                        text.encode(),
-                        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-                    )
+                    # Presets go by name so asl-tts applies their settings; other voices
+                    # by path so asl-tts uses the voice listed from voices_dir.
+                    argv = [self.asl_tts, "-i", "-", "-f", base, "-F", "ul",
+                            "-v", voice if voice in self.presets else str(model)]
+                    argv += ["-s", speaker] if speaker else []
+                    argv += ["-l", length] if length else []
+                    await self._run(argv, text.encode(), env={**os.environ, "PYTHONIOENCODING": "utf-8"})
                 else:
-                    await self._run([self.piper, "--model", str(model), "--output_file", wav], text.encode())
+                    argv = [self.piper, "--model", str(model), "--output_file", wav]
+                    argv += ["--speaker", speaker] if speaker else []
+                    argv += ["--length_scale", length] if length else []
+                    await self._run(argv, text.encode())
                     await self._run([self.sox, wav, "-r", "8000", "-c", "1", "-t", "ul", ulaw])
                 # Asterisk must read this; fchmod the real file (UMask would leave 0600).
                 try:
@@ -258,11 +325,11 @@ class Sounds:
         asyncio.get_running_loop().call_later(seconds + 120 + POLITE_WAIT, _remove, ulaw)
         return base, seconds
 
-    async def save(self, name: str, text: str, voice: str) -> dict:
+    async def save(self, name: str, text: str, voice: str, speaker: str | None = None, speed=None) -> dict:
         if not ANNOUNCE_NAME.fullmatch(name):
             raise SoundError("use lowercase letters, numbers, - and _ for the name (up to 40)")
         await self._check_folder()
-        base, seconds = await self.speak(text, voice)
+        base, seconds = await self.speak(text, voice, speaker, speed)
         if self.demo:
             self._demo_saved[f"{ANNOUNCE_DIR}/{name}"] = seconds
         else:
@@ -355,6 +422,23 @@ class Sounds:
         if proc.returncode != 0:
             tail = err.decode(errors="replace").strip().splitlines()[-1:] or ["failed"]
             raise SoundError(f"{label}: {tail[0].removeprefix(label + ': ')[:200]}")
+
+
+def _voice_label(voice: str) -> str:
+    return re.sub(r"^[a-z]{2}_[A-Z]{2}-", "", voice).replace("-", " ")
+
+
+def _length_scale(speed) -> str:
+    """A length scale argument for piper or asl-tts, or "" for the voice's own."""
+    if speed is None or str(speed).strip() == "":
+        return ""
+    try:
+        value = float(speed)
+    except (TypeError, ValueError):
+        raise SoundError("pick a speed from the list") from None
+    if not math.isfinite(value) or not MIN_LENGTH_SCALE <= value <= MAX_LENGTH_SCALE:
+        raise SoundError(f"speed must be between {MIN_LENGTH_SCALE} and {MAX_LENGTH_SCALE}")
+    return f"{value:g}"
 
 
 def _is_python(path: str) -> bool:

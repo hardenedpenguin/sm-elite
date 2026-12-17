@@ -91,6 +91,7 @@ class Settings:
     asl_tts: str = "/usr/bin/asl-tts"
     tts_engine: str = "auto"
     tts_default_voice: str = ""
+    tts_presets: dict[str, str] = field(default_factory=dict)
     sox: str = "/usr/bin/sox"
     tts_max_chars: int = 300
     system_services: list[str] = field(default_factory=lambda: ["asterisk"])
@@ -121,20 +122,30 @@ ASL3TTS_CONF = Path("/etc/asl3-tts/asl3-tts.conf")
 ASL3TTS_PRESETS = {"male": "en_US-norman-medium", "female": "en_US-kristin-medium"}
 
 
-def _asl3_tts_voice(path: Path) -> tuple[str, str]:
-    """Voices folder ("" when unset) and default voice name from asl3-tts.conf."""
+def _voice_name(value: str) -> str:
+    return Path(value).name.removesuffix(".onnx")
+
+
+def _asl3_tts_voice(path: Path) -> tuple[str, str, dict[str, str]]:
+    """From asl3-tts.conf: voices folder ("" when unset), default voice, presets.
+
+    The default is a preset name (male, female, custom) or a voice name.
+    Presets map to voice names; custom is listed only when the file sets it up.
+    """
+    presets = dict(ASL3TTS_PRESETS)
     parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=(";", "#"))
     try:
         parser.read(path, encoding="utf-8")
     except (OSError, UnicodeDecodeError, configparser.Error) as exc:
         log.warning("could not read %s: %s", path, exc)
-        return "", ASL3TTS_PRESETS["male"]
+        return "", "male", presets
     voice = parser["voice"] if parser.has_section("voice") else {}
+    if any(voice.get(key, "").strip() for key in ("custom_voice", "speaker", "length_scale")):
+        presets["custom"] = _voice_name(voice.get("custom_voice", "").strip() or ASL3TTS_PRESETS["male"])
     default = voice.get("default", "").strip() or "male"
-    if default == "custom":
-        default = voice.get("custom_voice", "").strip() or ASL3TTS_PRESETS["male"]
-    default = ASL3TTS_PRESETS.get(default, default)
-    return voice.get("voice_dir", "").strip(), Path(default).name.removesuffix(".onnx")
+    if default == "custom" and "custom" not in presets:
+        default = "male"
+    return voice.get("voice_dir", "").strip(), default if default in presets else _voice_name(default), presets
 
 
 def node_order(node: str) -> tuple[int, int, str]:
@@ -280,7 +291,7 @@ def load_settings(path: Path) -> Settings:
 
     sounds = parser["sounds"] if parser.has_section("sounds") else {}
     settings.sounds_dir = Path(sounds.get("directory", str(settings.sounds_dir)))
-    asl3_voices, settings.tts_default_voice = _asl3_tts_voice(ASL3TTS_CONF)
+    asl3_voices, settings.tts_default_voice, settings.tts_presets = _asl3_tts_voice(ASL3TTS_CONF)
     settings.voices_dir = Path(sounds.get("voices", "").strip() or asl3_voices or settings.voices_dir)
     settings.piper = sounds.get("piper", settings.piper).strip()
     settings.asl_tts = sounds.get("asl_tts", settings.asl_tts).strip()

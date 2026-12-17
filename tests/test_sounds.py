@@ -21,6 +21,7 @@ from smelite.sounds import SoundError, Sounds, clean_text, ensure_tts_dir, tts_d
 from test_admin import load_helper
 
 FAKE_PIPER = """#!/bin/sh
+[ -n "$PIPER_ARGS" ] && echo "$@" > "$PIPER_ARGS"
 while [ "$1" ]; do [ "$1" = --output_file ] && out=$2; shift; done
 cat > "$out"
 """
@@ -167,6 +168,64 @@ class SoundsTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"ASL_TTS_FAIL": "voice not found: x"}):
             with self.assertRaisesRegex(SoundError, "^asl-tts: voice not found: x$"):
                 asyncio.run(self.sounds.speak("hello", "en_US-amy-low"))
+
+    def add_voice(self, name, info="{}"):
+        (self.sounds.voices_dir / f"{name}.onnx").write_bytes(b"")
+        (self.sounds.voices_dir / f"{name}.onnx.json").write_text(info)
+
+    def test_presets_only_with_asl3_tts_3(self):
+        root = Path(self.tmp.name)
+        self.add_voice("en_US-norman-medium")
+        self.sounds.presets = {"male": "en_US-norman-medium", "female": "en_US-kristin-medium"}
+        self.sounds.default_voice = "male"
+        self.assertEqual(self.sounds.voices(), ["en_US-norman-medium", "en_US-amy-low"])
+        with self.assertRaisesRegex(SoundError, "installed voices"):
+            asyncio.run(self.sounds.speak("hi", "male"))
+
+        self.sounds.asl_tts = script(root / "asl-tts", FAKE_ASL_TTS)
+        self.assertEqual(self.sounds.voices(), ["male", "en_US-amy-low", "en_US-norman-medium"])
+        self.assertEqual(self.sounds.voice_options()[0]["label"], "Male (norman medium)")
+        args_file = root / "asl-args"
+        with mock.patch.dict(os.environ, {"ASL_TTS_ARGS": str(args_file)}):
+            asyncio.run(self.sounds.speak("hi", "male", "", "0.9"))
+        argv = args_file.read_text(encoding="utf-8").split("\n--stdin--\n")[0].split("\n")
+        self.assertEqual(argv[-4:], ["-v", "male", "-l", "0.9"])
+
+    def test_speakers_and_speed(self):
+        root = Path(self.tmp.name)
+        self.add_voice("en_GB-vctk-medium", '{"num_speakers": 3, "speaker_id_map": {"p239": 2, "p225": 0, "p226": 1}}')
+        self.add_voice("en_US-multi-low", '{"num_speakers": 2}')
+        options = {item["id"]: item["speakers"] for item in self.sounds.voice_options()}
+        self.assertEqual(options["en_US-amy-low"], [])
+        self.assertEqual([item["label"] for item in options["en_GB-vctk-medium"]], ["p225", "p226", "p239"])
+        self.assertEqual(options["en_US-multi-low"], [{"id": "0", "label": "Speaker 0"}, {"id": "1", "label": "Speaker 1"}])
+
+        args_file = root / "piper-args"
+        with mock.patch.dict(os.environ, {"PIPER_ARGS": str(args_file)}):
+            asyncio.run(self.sounds.speak("hi", "en_GB-vctk-medium", "2", "1.15"))
+        self.assertEqual(args_file.read_text().split()[-4:], ["--speaker", "2", "--length_scale", "1.15"])
+        with mock.patch.dict(os.environ, {"PIPER_ARGS": str(args_file)}):
+            asyncio.run(self.sounds.speak("hi", "en_GB-vctk-medium"))
+        self.assertNotIn("--speaker", args_file.read_text())
+        self.assertNotIn("--length_scale", args_file.read_text())
+
+        self.sounds.asl_tts = script(root / "asl-tts", FAKE_ASL_TTS)
+        asl_args = root / "asl-args"
+        with mock.patch.dict(os.environ, {"ASL_TTS_ARGS": str(asl_args)}):
+            asyncio.run(self.sounds.save("vctk", "hello", "en_GB-vctk-medium", "1", 0.75))
+        argv = asl_args.read_text(encoding="utf-8").split("\n--stdin--\n")[0].split("\n")
+        self.assertEqual(argv[-4:], ["-s", "1", "-l", "0.75"])
+
+        for voice, speaker, speed, message in (
+            ("en_GB-vctk-medium", "7", "", "speakers"),
+            ("en_US-amy-low", "0", "", "speakers"),
+            ("en_US-amy-low", "", "fast", "speed from the list"),
+            ("en_US-amy-low", "", "nan", "between"),
+            ("en_US-amy-low", "", "3", "between"),
+            ("en_US-amy-low", "", "0.1", "between"),
+        ):
+            with self.assertRaisesRegex(SoundError, message, msg=(voice, speaker, speed)):
+                asyncio.run(self.sounds.speak("hi", voice, speaker, speed))
 
     def test_default_voice_listed_first(self):
         voices = self.sounds.voices_dir

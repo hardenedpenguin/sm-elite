@@ -796,6 +796,7 @@ async def sounds_get(request: web.Request) -> web.Response:
     return web.json_response({
         "tts": engine.sounds.tts_ready(),
         "voices": engine.sounds.voices(),
+        "voice_options": engine.sounds.voice_options(),
         "library": engine.sounds.library(),
         "max_chars": engine.sounds.max_chars,
         "can_save": user.allows("admin"),
@@ -814,7 +815,9 @@ async def sounds_speak(request: web.Request) -> web.Response:
         raise ValueError("pick where to play it")
     text = str(body.get("text") or "")
     polite = _polite(body)
-    path, seconds = await engine.sounds.speak(text, str(body.get("voice") or ""))
+    path, seconds = await engine.sounds.speak(
+        text, str(body.get("voice") or ""), str(body.get("speaker") or ""), body.get("speed"),
+    )
     played = await engine.play_sound(local, path, scope, user.name, polite=polite, label="speech")
     _log(request, "speak", node=local, target=SCOPE_LABELS.get(scope, scope), detail=_waiting_note(text, played))
     return web.json_response({"ok": True, "seconds": seconds, "waiting": not played})
@@ -852,6 +855,7 @@ async def sounds_save(request: web.Request) -> web.Response:
     body = await _json(request)
     entry = await engine.sounds.save(
         str(body.get("name") or "").strip(), str(body.get("text") or ""), str(body.get("voice") or ""),
+        str(body.get("speaker") or ""), body.get("speed"),
     )
     log.warning("sound: %s saved %s", request["user"].name, entry["name"])
     _log(request, "save sound", target=entry["name"], detail=str(body.get("text") or ""))
