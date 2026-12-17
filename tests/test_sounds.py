@@ -16,7 +16,7 @@ from smelite.astdb import NodeDirectory
 from smelite.auth import AuthStore
 from smelite.config import Settings
 from smelite.monitor import Engine
-from smelite.server import sounds_upload
+from smelite.server import sounds_save, sounds_speak, sounds_upload
 from smelite.sounds import SoundError, Sounds, clean_text, ensure_tts_dir, tts_dir
 from test_admin import load_helper
 
@@ -375,6 +375,76 @@ class UploadEndpointTests(AioHTTPTestCase):
         self.assertIn("announcements/net", [item["name"] for item in body["library"]])
         self.assertEqual(self.recorded, [("upload sound", "announcements/net", "net.mp3")])
         self.assertEqual((await self.upload(self.ada, "net", "net.exe", b"x")).status, 400)
+
+
+class SpeakEndpointTests(AioHTTPTestCase):
+    """The Speak and Save endpoints take Announce's default Speed (an empty string)."""
+
+    async def get_application(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        auth = AuthStore(Path(self.tmp.name) / "smelite.db")
+        auth.create_user("ada", "long-password", "admin")
+        settings = SimpleNamespace(sounds_dir=Path(self.tmp.name), voices_dir=Path(self.tmp.name),
+                                   piper="/bin/false", sox="/bin/false", tts_max_chars=50)
+        self.sounds = Sounds(settings, None, demo=True)
+        self.rendered = []
+        real_speak = self.sounds.speak
+
+        async def speak(text, voice, speaker=None, speed=None):
+            self.rendered.append((voice, speaker, speed))
+            return await real_speak(text, voice, speaker, speed)
+
+        self.sounds.speak = speak
+        self.played = []
+
+        async def play_sound(local, path, scope, user, polite=False, label=""):
+            self.played.append((local, scope))
+            return True
+
+        self.engine = SimpleNamespace(
+            auth=auth,
+            sounds=self.sounds,
+            settings=SimpleNamespace(monitored_ids=lambda: ["1998"]),
+            play_sound=play_sound,
+            record=lambda user, action, **fields: None,
+        )
+        self.ada = auth.create_session(auth.get_user("ada"))
+        app = web.Application(middlewares=[token_user])
+        app["engine"] = self.engine
+        app.router.add_post("/api/sounds/speak", sounds_speak)
+        app.router.add_post("/api/sounds/save", sounds_save)
+        return app
+
+    async def asyncTearDown(self):
+        await super().asyncTearDown()
+        self.engine.auth.close()
+        self.tmp.cleanup()
+
+    async def post(self, path, **body):
+        return await self.client.post(path, headers={"X-Token": self.ada}, json=body)
+
+    async def test_default_speed_renders_and_saves(self):
+        voice = {"voice": "en_US-amy-low", "speaker": "", "speed": ""}
+        response = await self.post("/api/sounds/speak", node="1998", text="Net tonight", scope="local", mode="priority", **voice)
+        self.assertEqual(response.status, 200, await response.text())
+        self.assertEqual(self.played, [("1998", "local")])
+        response = await self.post("/api/sounds/save", name="net", text="Net tonight", **voice)
+        self.assertEqual(response.status, 200, await response.text())
+        self.assertEqual(self.rendered, [("en_US-amy-low", "", ""), ("en_US-amy-low", "", "")])
+
+    async def test_chosen_speed_and_bad_speed(self):
+        response = await self.post("/api/sounds/speak", node="1998", text="hi", scope="local", mode="priority",
+                                   voice="en_US-amy-low", speed="0.9")
+        self.assertEqual(response.status, 200, await response.text())
+        self.assertEqual(self.rendered[-1], ("en_US-amy-low", "", "0.9"))
+        for speed in ("fast", 9):
+            response = await self.post("/api/sounds/speak", node="1998", text="hi", scope="local", mode="priority",
+                                       voice="en_US-amy-low", speed=speed)
+            self.assertEqual(response.status, 400, speed)
+        response = await self.post("/api/sounds/speak", node="1998", text="hi", scope="local", mode="priority",
+                                   voice="en_US-amy-low", speaker="5")
+        self.assertEqual(response.status, 400)
+        self.assertEqual(len(self.played), 1)
 
 
 class PoliteTests(unittest.IsolatedAsyncioTestCase):
