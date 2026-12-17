@@ -2,7 +2,9 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from smelite import config
 from smelite.auth import AuthStore
 from smelite.config import load_settings
 
@@ -38,6 +40,36 @@ class ConfigTests(unittest.TestCase):
         self.assertTrue(any(item.command.startswith("rpt stats") for item in settings.commands))
         self.assertEqual(settings.public, "read")
         self.assertTrue((settings.favorites_dir / "favorites.ini").is_file())
+
+    def test_asl3_tts_conf_sets_voices_and_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            conf = root / "asl3-tts.conf"
+            ini = root / "smelite.ini"
+            ini.write_text("[server]\ndemo = yes\ndata_dir = data\n")
+            with mock.patch.object(config, "ASL3TTS_CONF", root / "missing.conf"):
+                settings = load_settings(ini)
+            self.assertEqual(settings.voices_dir, Path("/var/lib/piper-tts"))
+            self.assertEqual(settings.tts_default_voice, "en_US-norman-medium")
+            self.assertEqual(settings.tts_engine, "auto")
+
+            conf.write_text("[voice]\nvoice_dir = /srv/voices ; local\ndefault = female\n")
+            with mock.patch.object(config, "ASL3TTS_CONF", conf):
+                settings = load_settings(ini)
+            self.assertEqual(settings.voices_dir, Path("/srv/voices"))
+            self.assertEqual(settings.tts_default_voice, "en_US-kristin-medium")
+
+            conf.write_text("[voice]\ndefault = custom\ncustom_voice = /srv/voices/en_GB-alan-low.onnx\n")
+            ini.write_text("[server]\ndemo = yes\ndata_dir = data\n[sounds]\nvoices = /opt/v\nengine = Piper\n")
+            with mock.patch.object(config, "ASL3TTS_CONF", conf):
+                settings = load_settings(ini)
+            self.assertEqual(settings.voices_dir, Path("/opt/v"))
+            self.assertEqual(settings.tts_default_voice, "en_GB-alan-low")
+            self.assertEqual(settings.tts_engine, "piper")
+
+            ini.write_text("[server]\ndemo = yes\ndata_dir = data\n[sounds]\nengine = espeak\n")
+            with mock.patch.object(config, "ASL3TTS_CONF", conf), self.assertLogs("smelite", "WARNING"):
+                self.assertEqual(load_settings(ini).tts_engine, "auto")
 
 
 if __name__ == "__main__":

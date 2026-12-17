@@ -88,6 +88,9 @@ class Settings:
     sounds_dir: Path = Path("/usr/local/share/asterisk/sounds")
     voices_dir: Path = Path("/var/lib/piper-tts")
     piper: str = "/usr/bin/piper"
+    asl_tts: str = "/usr/bin/asl-tts"
+    tts_engine: str = "auto"
+    tts_default_voice: str = ""
     sox: str = "/usr/bin/sox"
     tts_max_chars: int = 300
     system_services: list[str] = field(default_factory=lambda: ["asterisk"])
@@ -111,6 +114,27 @@ class Settings:
 
 
 PRIVATE_NODE_LIMIT = 2000
+
+TTS_ENGINES = ("auto", "asl-tts", "piper")
+ASL3TTS_CONF = Path("/etc/asl3-tts/asl3-tts.conf")
+# asl3-tts 3.x names its built-in voices; "custom" points at [voice] custom_voice.
+ASL3TTS_PRESETS = {"male": "en_US-norman-medium", "female": "en_US-kristin-medium"}
+
+
+def _asl3_tts_voice(path: Path) -> tuple[str, str]:
+    """Voices folder ("" when unset) and default voice name from asl3-tts.conf."""
+    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=(";", "#"))
+    try:
+        parser.read(path, encoding="utf-8")
+    except (OSError, UnicodeDecodeError, configparser.Error) as exc:
+        log.warning("could not read %s: %s", path, exc)
+        return "", ASL3TTS_PRESETS["male"]
+    voice = parser["voice"] if parser.has_section("voice") else {}
+    default = voice.get("default", "").strip() or "male"
+    if default == "custom":
+        default = voice.get("custom_voice", "").strip() or ASL3TTS_PRESETS["male"]
+    default = ASL3TTS_PRESETS.get(default, default)
+    return voice.get("voice_dir", "").strip(), Path(default).name.removesuffix(".onnx")
 
 
 def node_order(node: str) -> tuple[int, int, str]:
@@ -256,8 +280,15 @@ def load_settings(path: Path) -> Settings:
 
     sounds = parser["sounds"] if parser.has_section("sounds") else {}
     settings.sounds_dir = Path(sounds.get("directory", str(settings.sounds_dir)))
-    settings.voices_dir = Path(sounds.get("voices", str(settings.voices_dir)))
+    asl3_voices, settings.tts_default_voice = _asl3_tts_voice(ASL3TTS_CONF)
+    settings.voices_dir = Path(sounds.get("voices", "").strip() or asl3_voices or settings.voices_dir)
     settings.piper = sounds.get("piper", settings.piper).strip()
+    settings.asl_tts = sounds.get("asl_tts", settings.asl_tts).strip()
+    engine = sounds.get("engine", settings.tts_engine).strip().lower()
+    if engine not in TTS_ENGINES:
+        log.warning("[sounds] engine %r is not one of %s; using auto", engine, ", ".join(TTS_ENGINES))
+        engine = "auto"
+    settings.tts_engine = engine
     settings.sox = sounds.get("sox", settings.sox).strip()
     settings.tts_max_chars = max(20, min(int(sounds.get("max_chars", settings.tts_max_chars)), 1000))
 

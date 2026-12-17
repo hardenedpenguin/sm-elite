@@ -16,6 +16,13 @@ Uploads are converted by `sox` as the dashboard's own account, with limits on CP
 ## Requirements
 
 - Uploads need `sox` and `libsox-fmt-mp3` (for MP3). The package recommends both, so a normal `apt install` brings them in.
-- Text-to-speech needs `piper` and `sox` and at least one voice in `/var/lib/piper-tts`. Without them the Announce dialog still plays and uploads sounds.
+- Text-to-speech needs `asl3-tts` (or another `piper`), `sox`, and at least one voice in `/var/lib/piper-tts`. Without them the Announce dialog still plays and uploads sounds.
 
-The paths, voices folder, and the longest text allowed are in the `[sounds]` section of [`smelite.ini`](configuration.md).
+SM-Elite works with every asl3-tts release:
+
+- **asl3-tts 3.x** has no `piper` program. SM-Elite renders speech with its `asl-tts -f`, so the voice settings in `/etc/asl3-tts/asl3-tts.conf` (speed, volume, sentence gaps) apply to announcements too. The voices folder comes from that file's `voice_dir`, and its default voice (`male`, `female`, `custom`, or a voice name) is listed first. Add voices with `asl-tts-voice install`.
+- **asl3-tts 1.x and 2.x** ship `/usr/bin/piper`, which SM-Elite runs directly, as before.
+
+By default (`engine = auto`) SM-Elite uses asl3-tts 3.x when it is installed and `piper` otherwise. Set `engine = asl-tts` or `engine = piper` to force one.
+
+The engine, paths, voices folder, and the longest text allowed are in the `[sounds]` section of [`smelite.ini`](configuration.md). A `voices` set there wins over `asl3-tts.conf`.

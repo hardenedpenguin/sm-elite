@@ -1,9 +1,13 @@
-"""Announcements: speak typed text with piper, play saved sound files.
+"""Announcements: speak typed text with asl3-tts or piper, play saved sound files.
 
 Speech is rendered as the service user into a temp folder Asterisk can read,
 then played with ``rpt localplay`` (this node only) or ``rpt playback``
 (this node and every connected link). Saving an announcement goes through the
 root helper because the sounds folder belongs to root and asterisk.
+
+asl3-tts 3.x has no ``piper`` binary; its Python ``asl-tts`` renders mu-law
+itself with ``-f``. asl3-tts 1.x and 2.x ship ``/usr/bin/piper`` and a bash
+``asl-tts`` that only runs as root or asterisk, so those keep the piper path.
 
 Uploaded MP3 and WAV files are converted to 8 kHz mu-law by sox, still as the
 service user and under resource limits, so the root helper only ever receives
@@ -136,6 +140,9 @@ class Sounds:
         self.check_folder = check_folder
         self.voices_dir = settings.voices_dir
         self.piper = settings.piper
+        self.asl_tts = getattr(settings, "asl_tts", "/usr/bin/asl-tts")
+        self.engine_choice = getattr(settings, "tts_engine", "auto")
+        self.default_voice = getattr(settings, "tts_default_voice", "")
         self.sox = settings.sox
         self.max_chars = settings.tts_max_chars
         self.helper = helper
@@ -143,10 +150,20 @@ class Sounds:
         self._lock = asyncio.Lock()
         self._demo_saved: dict[str, float] = {"announcements/net-tonight": 6.2}
 
+    def engine(self) -> str | None:
+        """``asl-tts`` (asl3-tts 3.x), ``piper``, or None when neither can render."""
+        asl_tts = os.access(self.asl_tts, os.X_OK) and _is_python(self.asl_tts)
+        piper = os.access(self.piper, os.X_OK)
+        if self.engine_choice == "asl-tts":
+            return "asl-tts" if asl_tts else None
+        if self.engine_choice == "piper":
+            return "piper" if piper else None
+        return "asl-tts" if asl_tts else "piper" if piper else None
+
     def tts_ready(self) -> bool:
         if self.demo:
             return True
-        return os.access(self.piper, os.X_OK) and os.access(self.sox, os.X_OK) and bool(self.voices())
+        return self.engine() is not None and os.access(self.sox, os.X_OK) and bool(self.voices())
 
     def voices(self) -> list[str]:
         if self.demo:
@@ -155,7 +172,11 @@ class Sounds:
             models = sorted(self.voices_dir.glob("*.onnx"))
         except OSError:
             return []
-        return [model.stem for model in models if model.with_name(model.name + ".json").exists()]
+        names = [model.stem for model in models if model.with_name(model.name + ".json").exists()]
+        if self.default_voice in names:
+            names.remove(self.default_voice)
+            names.insert(0, self.default_voice)
+        return names
 
     def library(self) -> list[dict]:
         if self.demo:
@@ -194,6 +215,9 @@ class Sounds:
             raise SoundError("pick one of the installed voices")
         if self.demo:
             return str(tts_dir() / "demo"), round(len(text) / 14, 1)
+        engine = self.engine()
+        if engine is None:
+            raise SoundError("text-to-speech needs asl3-tts or piper on the node")
         if self._lock.locked():
             raise SoundError("another announcement is being prepared; try again in a moment")
         async with self._lock:
@@ -204,8 +228,16 @@ class Sounds:
             wav, ulaw = base + ".wav", base + ".ul"
             try:
                 model = self.voices_dir / f"{voice}.onnx"
-                await self._run([self.piper, "--model", str(model), "--output_file", wav], text.encode())
-                await self._run([self.sox, wav, "-r", "8000", "-c", "1", "-t", "ul", ulaw])
+                if engine == "asl-tts":
+                    # A path for -v so asl-tts uses the voice listed from voices_dir.
+                    await self._run(
+                        [self.asl_tts, "-i", "-", "-f", base, "-F", "ul", "-v", str(model)],
+                        text.encode(),
+                        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                    )
+                else:
+                    await self._run([self.piper, "--model", str(model), "--output_file", wav], text.encode())
+                    await self._run([self.sox, wav, "-r", "8000", "-c", "1", "-t", "ul", ulaw])
                 # Asterisk must read this; fchmod the real file (UMask would leave 0600).
                 try:
                     ul_fd = os.open(ulaw, os.O_RDONLY | os.O_NOFOLLOW)
@@ -300,7 +332,9 @@ class Sounds:
         if self.check_folder is not None and not self.demo:
             await self.check_folder()
 
-    async def _run(self, argv: list[str], stdin: bytes | None = None, label: str = "") -> None:
+    async def _run(
+        self, argv: list[str], stdin: bytes | None = None, label: str = "", env: dict[str, str] | None = None,
+    ) -> None:
         label = label or Path(argv[0]).name
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -308,6 +342,7 @@ class Sounds:
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.PIPE,
+                env=env,
             )
         except OSError as exc:
             raise SoundError(f"{label} could not start: {exc.strerror}") from exc
@@ -319,7 +354,16 @@ class Sounds:
             raise SoundError(f"{label} took too long") from exc
         if proc.returncode != 0:
             tail = err.decode(errors="replace").strip().splitlines()[-1:] or ["failed"]
-            raise SoundError(f"{label}: {tail[0][:200]}")
+            raise SoundError(f"{label}: {tail[0].removeprefix(label + ': ')[:200]}")
+
+
+def _is_python(path: str) -> bool:
+    try:
+        with open(path, "rb") as script:
+            first = script.readline(128)
+    except OSError:
+        return False
+    return first.startswith(b"#!") and b"python" in first
 
 
 def _remove(path: str) -> None:

@@ -42,7 +42,7 @@ Everything is original code, apart from the node status updater, which comes fro
 - **Favorites** from a Supermon `favorites.ini`, with live activity for each favorite.
 - **Link map**: a diagram of each node's connections, folded into its card.
 - **Who can connect**: edit the node's allow and deny lists, and drop a denied node that is linked right now.
-- **[Announce](docs/announce.md)**: type text and play it with Piper text-to-speech, or upload your own MP3 or WAV, on this node only or on every connected link. Polite mode waits until nobody is talking. Save announcements and replay them later.
+- **[Announce](docs/announce.md)**: type text and play it with Piper text-to-speech (asl3-tts 3.x or older piper), or upload your own MP3 or WAV, on this node only or on every connected link. Polite mode waits until nobody is talking. Save announcements and replay them later.
 - **[DVSwitch](docs/dvswitch.md)**: switch a bridged node between DMR, YSF, P25, NXDN, D-STAR, and the other DVSwitch modes, pick a talkgroup from your list or type one, and restart the bridge services.
 - **Keyup alerts**: a chime, an on-page notice, and (over HTTPS) a desktop notification when someone keys up on the nodes you pick.
 - **System**: OS, CPU, memory, disks, temperature, addresses, service status, AllStar packages, and the Asterisk database.

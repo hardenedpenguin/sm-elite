@@ -24,6 +24,22 @@ FAKE_PIPER = """#!/bin/sh
 while [ "$1" ]; do [ "$1" = --output_file ] && out=$2; shift; done
 cat > "$out"
 """
+FAKE_ASL_TTS = """#!/usr/bin/env python3
+import os, sys
+args = sys.argv[1:]
+if os.environ.get("ASL_TTS_ARGS"):
+    with open(os.environ["ASL_TTS_ARGS"], "w", encoding="utf-8") as out:
+        out.write("\\n".join(args) + "\\n--stdin--\\n" + sys.stdin.read())
+if os.environ.get("ASL_TTS_FAIL"):
+    sys.exit("asl-tts: " + os.environ["ASL_TTS_FAIL"])
+base = args[args.index("-f") + 1]
+with open(base + ".ul", "wb") as out:
+    out.write(bytes(16000))
+"""
+OLD_ASL_TTS = """#!/usr/bin/bash
+echo "Script must be run as root or asterisk"
+exit 1
+"""
 FAKE_SOX = """#!/bin/sh
 [ -n "$SOX_ARGS" ] && echo "$@" > "$SOX_ARGS"
 prev=
@@ -57,6 +73,9 @@ class SoundsTests(unittest.TestCase):
             sounds_dir=self.dir,
             voices_dir=voices,
             piper=script(root / "piper", FAKE_PIPER),
+            asl_tts=str(root / "no-asl-tts"),
+            tts_engine="auto",
+            tts_default_voice="",
             sox=script(root / "sox", FAKE_SOX),
             tts_max_chars=50,
         )
@@ -112,6 +131,53 @@ class SoundsTests(unittest.TestCase):
         self.assertEqual(os.stat(base + ".ul").st_mode & 0o777, 0o644)
         with self.assertRaises(SoundError):
             asyncio.run(self.sounds.speak("hi", "orphan"))
+
+    def test_engine_prefers_asl3_tts_3_and_keeps_piper_for_older(self):
+        root = Path(self.tmp.name)
+        self.assertEqual(self.sounds.engine(), "piper")
+        self.sounds.asl_tts = script(root / "asl-tts-v2", OLD_ASL_TTS)
+        self.assertEqual(self.sounds.engine(), "piper")
+        self.sounds.asl_tts = script(root / "asl-tts", FAKE_ASL_TTS)
+        self.assertEqual(self.sounds.engine(), "asl-tts")
+        self.sounds.engine_choice = "piper"
+        self.assertEqual(self.sounds.engine(), "piper")
+        self.sounds.engine_choice = "asl-tts"
+        self.sounds.asl_tts = str(root / "asl-tts-v2")
+        self.assertIsNone(self.sounds.engine())
+        self.assertFalse(self.sounds.tts_ready())
+        with self.assertRaisesRegex(SoundError, "asl3-tts or piper"):
+            asyncio.run(self.sounds.speak("hi", "en_US-amy-low"))
+
+    def test_speak_with_asl3_tts_3(self):
+        root = Path(self.tmp.name)
+        self.sounds.asl_tts = script(root / "asl-tts", FAKE_ASL_TTS)
+        self.sounds.piper = str(root / "no-piper")
+        self.assertTrue(self.sounds.tts_ready())
+        args_file = root / "asl-args"
+        with mock.patch.dict(os.environ, {"ASL_TTS_ARGS": str(args_file)}):
+            base, seconds = asyncio.run(self.sounds.speak("Café net -t at eight", "en_US-amy-low"))
+        self.assertEqual(seconds, 2.0)
+        self.assertEqual(os.stat(base + ".ul").st_mode & 0o777, 0o644)
+        self.assertFalse(os.path.exists(base + ".wav"))
+        argv, stdin = args_file.read_text(encoding="utf-8").split("\n--stdin--\n")
+        model = str(self.sounds.voices_dir / "en_US-amy-low.onnx")
+        self.assertEqual(argv.split("\n"), ["-i", "-", "-f", base, "-F", "ul", "-v", model])
+        self.assertEqual(stdin, "Café net -t at eight")
+
+        with mock.patch.dict(os.environ, {"ASL_TTS_FAIL": "voice not found: x"}):
+            with self.assertRaisesRegex(SoundError, "^asl-tts: voice not found: x$"):
+                asyncio.run(self.sounds.speak("hello", "en_US-amy-low"))
+
+    def test_default_voice_listed_first(self):
+        voices = self.sounds.voices_dir
+        for name in ("en_US-norman-medium", "de_DE-thorsten-low"):
+            (voices / f"{name}.onnx").write_bytes(b"")
+            (voices / f"{name}.onnx.json").write_text("{}")
+        self.assertEqual(self.sounds.voices(), ["de_DE-thorsten-low", "en_US-amy-low", "en_US-norman-medium"])
+        self.sounds.default_voice = "en_US-norman-medium"
+        self.assertEqual(self.sounds.voices(), ["en_US-norman-medium", "de_DE-thorsten-low", "en_US-amy-low"])
+        self.sounds.default_voice = "en_US-kristin-medium"
+        self.assertEqual(self.sounds.voices()[0], "de_DE-thorsten-low")
 
     def test_tts_dir_prefers_runtime_directory(self):
         runtime = Path(self.tmp.name) / "run"

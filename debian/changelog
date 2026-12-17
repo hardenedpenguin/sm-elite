@@ -1,3 +1,12 @@
+sm-elite (0.2.27) unstable; urgency=medium
+
+  * Announce: support asl3-tts 3.x, which no longer ships /usr/bin/piper.
+    SM-Elite renders speech with its asl-tts (honoring asl3-tts.conf voice
+    settings and voice_dir, default voice listed first). asl3-tts 1.x and
+    2.x keep using piper. New [sounds] engine = auto, asl-tts, or piper.
+
+ -- Jory A. Pratt <geekypenguin@gmail.com>  Thu, 17 Dec 2026 09:50:00 -0600
+
 sm-elite (0.2.26) unstable; urgency=medium
 
   * Dashboard: optional 5- or 7-day forecast strip in the top bar from
