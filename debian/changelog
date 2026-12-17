@@ -4,6 +4,10 @@ sm-elite (0.2.27) unstable; urgency=medium
     SM-Elite renders speech with its asl-tts (honoring asl3-tts.conf voice
     settings and voice_dir, default voice listed first). asl3-tts 1.x and
     2.x keep using piper. New [sounds] engine = auto, asl-tts, or piper.
+  * Announce: Voice, Speaker (multi-speaker voices), and Speed choices, on
+    asl3-tts 3.x and piper alike; saved announcements keep them. With
+    asl3-tts 3.x the Voice menu also lists the Male, Female, and Custom
+    presets from asl3-tts.conf.
 
  -- Jory A. Pratt <geekypenguin@gmail.com>  Thu, 17 Dec 2026 09:50:00 -0600
 
