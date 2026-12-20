@@ -8,6 +8,8 @@ const state = {
   heardEnabled: false,
   favorites: [],
   favFile: "favorites.ini",
+  favScope: "",
+  finderItems: null,
   favError: "",
   selected: [],
   target: "",
@@ -619,6 +621,30 @@ function paintTransmit() {
   document.title = live ? `TX · ${title}` : title;
 }
 
+// Which local node a new favorite is for: "" lists it for every node, else one node's own list.
+function favoriteScopeSelect() {
+  const nodes = (state.boot.nodes || []).filter((node) => canCommand(node.id));
+  if (!state.favScope || !nodes.some((node) => node.id === state.favScope)) state.favScope = "";
+  if (nodes.length < 2) return null;
+  const select = document.createElement("select");
+  select.id = "fav-scope";
+  select.title = "Who sees a favorite you add or save: every node, or only one local node";
+  select.setAttribute("aria-label", "Add favorite for");
+  select.append(new Option("All nodes", ""));
+  for (const node of nodes) select.append(new Option(`${node.label || node.id} only`, node.id));
+  select.value = state.favScope;
+  select.addEventListener("change", () => {
+    state.favScope = select.value;
+    if (state.finderItems) renderFinder(state.finderItems);
+  });
+  return select;
+}
+
+// Saved in the current scope, or already listed for every node.
+function favoriteSaved(node) {
+  return state.favorites.some((item) => item.node === node && (!item.only || item.only === state.favScope));
+}
+
 function renderFavorites() {
   const host = $("favorites");
   host.replaceChildren();
@@ -640,6 +666,7 @@ function renderFavorites() {
   picker.addEventListener("change", () => loadFavorites(picker.value));
   tools.append(picker);
   if (operator()) {
+    const scope = favoriteScopeSelect();
     const node = document.createElement("input");
     node.placeholder = "Node";
     node.size = 6;
@@ -652,7 +679,10 @@ function renderFavorites() {
     add.textContent = "Add";
     add.addEventListener("click", async () => {
       try {
-        await api("/api/favorites", { method: "POST", body: { file: state.favFile, node: node.value.trim(), label: label.value.trim() } });
+        await api("/api/favorites", {
+          method: "POST",
+          body: { file: state.favFile, node: node.value.trim(), label: label.value.trim(), only: state.favScope },
+        });
         node.value = "";
         label.value = "";
         await loadFavorites(state.favFile);
@@ -660,7 +690,7 @@ function renderFavorites() {
         showResult("Favorite", error.message);
       }
     });
-    tools.append(node, label, add);
+    tools.append(node, label, ...(scope ? [scope] : []), add);
   }
   head.append(tools);
   host.append(head);
@@ -727,13 +757,19 @@ function renderFavorites() {
       button.type = "button";
       button.className = "ghost fav-remove";
       button.textContent = "×";
-      button.title = `Remove ${item.node} from favorites`;
-      button.setAttribute("aria-label", `Remove ${item.node} from favorites`);
+      const removable = !item.only || canCommand(item.only);
+      const from = item.only ? `node ${item.only}'s favorites` : "favorites";
+      button.title = `Remove ${item.node} from ${from}`;
+      button.setAttribute("aria-label", `Remove ${item.node} from ${from}`);
+      button.hidden = !removable;
       button.addEventListener("click", async (event) => {
         event.stopPropagation();
-        if (!confirm(`Remove ${item.node} from favorites?`)) return;
+        if (!confirm(`Remove ${item.node} from ${from}?`)) return;
         try {
-          await api("/api/favorites", { method: "DELETE", body: { file: state.favFile, node: item.node } });
+          await api("/api/favorites", {
+            method: "DELETE",
+            body: { file: state.favFile, node: item.node, only: item.only || "" },
+          });
           await loadFavorites(state.favFile);
         } catch (error) {
           showResult("Favorites", error.message);
@@ -923,8 +959,8 @@ async function runFinder(query) {
 function renderFinder(items) {
   const host = $("finder-results");
   host.replaceChildren();
+  state.finderItems = items;
   const linked = linkedIds();
-  const saved = new Set(state.favorites.map((item) => item.node).filter(Boolean));
   const table = document.createElement("table");
   table.className = "finder";
   const head = document.createElement("tr");
@@ -964,16 +1000,19 @@ function renderFinder(items) {
           chooseTarget(item.node);
           sendCommand("monitor");
         }, linked.has(item.node)),
-        smallButton(saved.has(item.node) ? "Saved" : "+ Favorite", async () => {
+        smallButton(favoriteSaved(item.node) ? "Saved" : "+ Favorite", async () => {
           try {
             const label = [item.call, item.desc].filter(Boolean).join(" ");
-            await api("/api/favorites", { method: "POST", body: { file: state.favFile, node: item.node, label } });
+            await api("/api/favorites", {
+              method: "POST",
+              body: { file: state.favFile, node: item.node, label, only: state.favScope },
+            });
             await loadFavorites(state.favFile);
             renderFinder(items);
           } catch (error) {
             showResult("Favorite", error.message);
           }
-        }, saved.has(item.node)),
+        }, favoriteSaved(item.node)),
       );
       row.append(actions);
     }

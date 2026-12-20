@@ -80,6 +80,35 @@ class FavoriteTests(unittest.TestCase):
                          [("55553", "general"), ("27339", "general"), (None, "general"), ("2135", "general"), ("43136", "546055")])
 
 
+    def test_node_specific_add_and_remove(self):
+        items = add_favorite([], "27339", "East Coast")
+        items = add_favorite(items, "43136", "Hub", "546055")
+        items = add_favorite(items, "43136", "Hub", "546056")
+        self.assertEqual([(item.node, item.section) for item in items],
+                         [("27339", "general"), ("43136", "546055"), ("43136", "546056")])
+        again = parse_favorites(render_favorites(items))
+        self.assertEqual([(item.node, item.section) for item in again], [(item.node, item.section) for item in items])
+        for node, section, message in (
+            ("43136", "546055", "for node 546055"),
+            ("27339", "546055", "for every node"),
+            ("27339", "general", "already a favorite"),
+        ):
+            with self.assertRaisesRegex(ValueError, message):
+                add_favorite(items, node, "dup", section)
+        with self.assertRaises(ValueError):
+            add_favorite(items, "1234", "x", "ten; rm")
+        # A node can be general as well as in one node's own list.
+        both = add_favorite(items, "43136", "Hub for all")
+        self.assertEqual(len([item for item in both if item.node == "43136"]), 3)
+
+        one = remove_favorite(items, "43136", {"546055"})
+        self.assertEqual([(item.node, item.section) for item in one],
+                         [("27339", "general"), ("43136", "546056")])
+        with self.assertRaises(ValueError):
+            remove_favorite(items, "43136", {"general"})
+        self.assertEqual([item.node for item in remove_favorite(items, "43136")], ["27339"])
+
+
 class AccessListTests(unittest.TestCase):
     def test_commands_match_the_asl3_dialplan_keys(self):
         from smelite.access import del_command, parse_lists, put_command, show_command

@@ -127,23 +127,36 @@ def save_file(directory: Path, name: str, items: list[Favorite]) -> None:
     path.write_text(render_favorites(items), encoding="utf-8")
 
 
-def add_favorite(items: list[Favorite], node: str, label: str) -> list[Favorite]:
+def add_favorite(items: list[Favorite], node: str, label: str, section: str = GENERAL) -> list[Favorite]:
+    """Add ``node`` to ``[general]`` (every local node) or to one local node's own section."""
     if not re.fullmatch(r"\d{1,8}", node):
         raise ValueError("node number is invalid")
+    if section != GENERAL and not re.fullmatch(r"\d{1,8}", section):
+        raise ValueError("local node number is invalid")
     label = label.strip() or node
-    if any(item.node == node for item in items):
-        raise ValueError("that node is already a favorite")
+    for item in items:
+        if item.node != node:
+            continue
+        if item.section == section:
+            raise ValueError(
+                "that node is already a favorite" if section == GENERAL
+                else f"that node is already a favorite for node {section}"
+            )
+        if item.section == GENERAL:
+            raise ValueError("that node is already a favorite for every node")
     items = list(items)
     items.append(Favorite(
         label=label,
         cmd=f"rpt cmd %node% ilink 3 {node}",
         node=node,
+        section=section,
     ))
     return items
 
 
-def remove_favorite(items: list[Favorite], node: str) -> list[Favorite]:
-    kept = [item for item in items if item.node != node]
+def remove_favorite(items: list[Favorite], node: str, sections: set[str] | None = None) -> list[Favorite]:
+    """Remove ``node``; from every section, or only from ``sections`` when given."""
+    kept = [item for item in items if item.node != node or (sections is not None and item.section not in sections)]
     if len(kept) == len(items):
         raise ValueError("favorite was not found")
     return kept

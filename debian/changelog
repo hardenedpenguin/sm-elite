@@ -1,3 +1,12 @@
+sm-elite (0.2.28) unstable; urgency=medium
+
+  * Favorites: operators can add and remove node-specific favorites from the
+    page. A menu beside Add (and the Find a node + Favorite buttons) picks All
+    nodes or one local node; remove only drops the entry from its own list.
+    Accounts limited to certain nodes can only change those nodes' lists.
+
+ -- Jory A. Pratt <geekypenguin@gmail.com>  Sun, 20 Dec 2026 14:15:00 -0600
+
 sm-elite (0.2.27) unstable; urgency=medium
 
   * Announce: support asl3-tts 3.x, which no longer ships /usr/bin/piper.

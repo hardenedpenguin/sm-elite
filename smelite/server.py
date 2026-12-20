@@ -22,7 +22,7 @@ from .astdb import search_directory
 from .auth import setup_code, setup_code_matches
 from .commands import NODE_RE, CommandError, action_command, check_command
 from .config import node_order
-from .favorites import Favorite, add_favorite, list_files, load_file, remove_favorite, save_file
+from .favorites import GENERAL, Favorite, add_favorite, list_files, load_file, remove_favorite, save_file
 from .monitor import Engine
 from .schedule import ACTIONS as SCHEDULE_ACTIONS, Job, validate
 from . import forecast, sysinfo
@@ -653,28 +653,43 @@ async def favorites_get(request: web.Request) -> web.Response:
     })
 
 
+def _favorite_scope(request: web.Request, body: dict) -> str:
+    """The favorites section a change is for: ``general`` or one local node's number.
+
+    A node-specific favorite is only for a local node the account may control,
+    so a node-limited operator cannot add to or remove from another node's list.
+    """
+    only = str(body.get("only") or "").strip()
+    if not only:
+        return GENERAL
+    _access_node(request, only, "operator")
+    return only
+
+
 async def favorites_add(request: web.Request) -> web.Response:
     if _require(request, "operator") is None:
         return web.json_response({"error": "operator required"}, status=401)
     engine: Engine = request.app["engine"]
     body = await _json(request)
     name = str(body.get("file") or engine.favorite_file)
+    section = _favorite_scope(request, body)
     try:
         items = load_file(engine.settings.favorites_dir, name)
     except FileNotFoundError:
         items = []
     node = str(body.get("node") or "").strip()
-    items = add_favorite(items, node, str(body.get("label") or ""))
+    items = add_favorite(items, node, str(body.get("label") or ""), section)
     try:
         save_file(engine.settings.favorites_dir, name, items)
     except OSError as exc:
         return web.json_response({"error": f"could not save {name}: {exc.strerror or exc}"}, status=500)
-    _log(request, "add favorite", target=node, detail=name)
+    _log(request, "add favorite", target=node, detail=name if section == GENERAL else f"{name} · node {section} only")
     return web.json_response({"ok": True})
 
 
 async def favorites_delete(request: web.Request) -> web.Response:
-    if _require(request, "operator") is None:
+    user = _require(request, "operator")
+    if user is None:
         return web.json_response({"error": "operator required"}, status=401)
     engine: Engine = request.app["engine"]
     body = await _json(request)
@@ -684,9 +699,18 @@ async def favorites_delete(request: web.Request) -> web.Response:
     except FileNotFoundError:
         return web.json_response({"error": "favorites file was not found"}, status=404)
     node = str(body.get("node") or "").strip()
-    items = remove_favorite(items, node)
-    save_file(engine.settings.favorites_dir, name, items)
-    _log(request, "remove favorite", target=node, detail=name)
+    if "only" in body:
+        sections = {_favorite_scope(request, body)}
+    else:
+        # No scope given: the general entry and any node-specific ones this account may control.
+        sections = {item.section for item in items if item.section == GENERAL or user.can_command(item.section)}
+    items = remove_favorite(items, node, sections)
+    try:
+        save_file(engine.settings.favorites_dir, name, items)
+    except OSError as exc:
+        return web.json_response({"error": f"could not save {name}: {exc.strerror or exc}"}, status=500)
+    scope = sections.pop() if len(sections) == 1 else GENERAL
+    _log(request, "remove favorite", target=node, detail=name if scope == GENERAL else f"{name} · node {scope} only")
     return web.json_response({"ok": True})
 
 

@@ -7,7 +7,7 @@
 | `[server]` | `listen` (comma-separated), `port`, `public` (`read` lets anyone watch, `none` requires a login), `data_dir`, `demo`, `trusted_proxies` |
 | `[site]` | `title`, `callsign`, `location`, `welcome` |
 | `[nodes]` | `file`: AMI logins in Allmon3 / supermon-ng stanza format (`host`, `port`, `user`, `pass` or `passwd`, `voters`, `multinodes`) |
-| `[favorites]` | `directory` holding Supermon-style `favorites.ini` files |
+| `[favorites]` | `directory` holding Supermon-style `favorites.ini` files. `[general]` favorites show for every node; a `[<node>]` section is for that local node only (clicking one switches the control bar's Local node). Operators can add and remove either kind from the Favorites panel: the menu beside **Add** (and the Find a node **+ Favorite** buttons) picks *All nodes* or one node, and an account limited to certain nodes can only change those nodes' lists |
 | `[commands]` | `file` with the command templates for the More commands menu |
 | `[database]` | `url`, `file`, `private` (your own node names, see [Private node names](node-names.md)), `refresh_minutes` for the AllStar node directory |
 | `[stats]` | `enabled`, `min_gap_seconds` between AllStar per-node stats request starts (default 2.2, floor 2.0, max 60, non-finite falls back to the default; ASL allows 30/minute/IP) |

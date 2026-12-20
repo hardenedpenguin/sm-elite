@@ -39,7 +39,7 @@ Everything is original code, apart from the node status updater, which comes fro
 - **Display**: each browser picks which panels, node-card lines, and connection columns it shows, plus how many last heard rows. Handy for a kiosk screen that only needs the node cards.
 - **[Themes](docs/themes.md)**: dark, light, blue, green, seafoam, and neon purple, plus custom themes you build, share as a file, or set as the site default.
 - **Find a node**: after login, search the AllStar node directory by callsign, city, hub name, or number, with your own [private node names](docs/node-names.md) mixed in. Theme, Display, Touch, and Alerts live under **Settings**; account tools under your name.
-- **Favorites** from a Supermon `favorites.ini`, with live activity for each favorite.
+- **Favorites** from a Supermon `favorites.ini`, with live activity for each favorite. Operators add and remove them on the page, for every node or, with more than one node, for one local node only (the `[<node>]` sections of the file).
 - **Link map**: a diagram of each node's connections, folded into its card.
 - **Who can connect**: edit the node's allow and deny lists, and drop a denied node that is linked right now.
 - **[Announce](docs/announce.md)**: type text and play it with Piper text-to-speech (asl3-tts 3.x or older piper), or upload your own MP3 or WAV, on this node only or on every connected link. Polite mode waits until nobody is talking. Save announcements and replay them later.
