@@ -886,6 +886,7 @@ function favoriteTable() {
   for (const column of [["#", "tx"], ["Node", "node"], ["Name", "label"], ["Call", "call"], ["Where", "location"], ["Keyed", "busy"], ["Busy", "rx"], ["Links", "links"]]) {
     const cell = document.createElement("th");
     cell.textContent = column[0];
+    if (column[1] === "busy") cell.className = "fav-keyed";
     if (column[1] === "rx") cell.className = "fav-busy";
     cell.addEventListener("click", () => {
       state.sortDir = state.sortKey === column[1] ? -state.sortDir : 1;
@@ -1017,6 +1018,7 @@ function favoriteTable() {
     const where = document.createElement("td");
     where.textContent = item.location || "";
     const keyed = document.createElement("td");
+    keyed.className = "fav-keyed";
     const busy = document.createElement("td");
     busy.className = "fav-busy";
     const links = document.createElement("td");
@@ -1621,6 +1623,7 @@ const DISPLAY_PARTS = [
     ["col-mode", "Mode"],
   ]],
   ["Favorites", [
+    ["fav-keyed", "Keyed"],
     ["fav-busy", "Busy percent"],
   ]],
 ];
