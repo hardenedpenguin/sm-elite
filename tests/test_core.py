@@ -226,22 +226,30 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual(sample.links, 2)
         self.assertEqual(sample.last_keyup, now - 40)
         activity = activity_from_sample(sample, now)
-        self.assertTrue(activity.keyed)
+        self.assertFalse(activity.keyed)
+        self.assertEqual(activity.last_keyup, now - 40)
         self.assertGreater(activity.tx_pct, 15)
         quiet = activity_from_sample(Sample(node="1", active=True, last_keyup=now - 400, at=now), now)
         self.assertFalse(quiet.keyed)
         self.assertEqual(quiet.tx_pct, 0)
         live = activity_from_sample(Sample(node="1", keyed=True, active=True, at=now), now)
+        self.assertTrue(live.keyed)
         self.assertEqual(live.tx_pct, 100)
+        stale = activity_from_sample(Sample(node="1", keyed=True, active=True, last_keyup=now - 400, at=now), now)
+        self.assertTrue(stale.keyed)
+        self.assertEqual(stale.tx_pct, 100)
         cache = StatsCache()
         cache.observe(Sample(node="27339", txtime=100, keyups=4, active=True, at=now), now)
-        moved = cache.observe(Sample(node="27339", txtime=130, keyups=4, active=True, at=now + 20), now + 20)
-        self.assertTrue(moved.keyed)
-        self.assertEqual(moved.last_keyup, now + 20)
-        still = cache.observe(Sample(node="27339", txtime=130, keyups=4, active=True, at=now + 40), now + 40)
-        self.assertTrue(still.keyed)
-        quiet = cache.observe(Sample(node="27339", txtime=130, keyups=4, active=True, at=now + 220), now + 220)
-        self.assertFalse(quiet.keyed)
+        moved = cache.observe(Sample(node="27339", txtime=130, keyups=5, active=True, at=now + 20), now + 20)
+        self.assertFalse(moved.keyed)
+        self.assertIsNone(moved.last_keyup)
+        self.assertEqual(moved.tx_pct, 0)
+        keyed_zero = parse_stats_payload("2000", {
+            "stats": {"data": {"keyed": "0", "keytime": "12", "totaltxtime": "80", "apprptuptime": "800"}, "lastkeyup": None},
+            "node": {"regseconds": now - 20},
+        }, now)
+        self.assertFalse(keyed_zero.keyed)
+        self.assertIsNone(keyed_zero.last_keyup)
 
     def test_multi_nodes_and_stale_order(self):
         now = 1_800_000_100
@@ -257,7 +265,27 @@ class ActivityTests(unittest.TestCase):
         self.assertTrue(samples[0].keyed)
         self.assertTrue(samples[0].active)
         self.assertEqual(samples[0].links, 4)
+        self.assertEqual(samples[0].last_keyup, now - 5)
         self.assertEqual(samples[1].error, "node not found")
+        flat = parse_multi_payload(["2216"], {
+            "nodes": {
+                "2216": {
+                    "node": 2216,
+                    "webtransceiver": True,
+                    "stats": {
+                        "keyed": True,
+                        "link_count": 0,
+                        "lastkeyup": now - 90,
+                        "keytime": "12",
+                        "apprptuptime": "800",
+                        "totaltxtime": "80",
+                        "totalkeyups": "3",
+                    },
+                },
+            },
+        }, now)
+        self.assertTrue(flat[0].keyed)
+        self.assertEqual(flat[0].last_keyup, now - 90)
         cache = StatsCache()
         cache.observe(Sample(node="9", active=True, at=50), 50)
         cache.observe(Sample(node="1", error="gone", at=70), 70)

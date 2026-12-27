@@ -2,11 +2,15 @@
 
 Favorites activity comes from the AllStarLink stats API. One POST to
 ``/v1/stats/multi-nodes`` covers the whole list (up to 500 nodes, 3,600
-requests an hour per IP). Registration is ``now - regseconds <= 600``.
-``lastkeyup`` is the server's Unix time of the last key event it received;
-``keyed`` is only as good as the node's last stats post, and a network
-key-up often never sets it. Key-up counts and transmit time are not used
-as a live "this node is busy" signal.
+requests an hour per IP). Registration is ``now - regseconds <= 600``
+when that field is present. Multi-nodes has no registration time, so a
+node is online there when it still has a current stats post.
+``stats.lastkeyup`` is the Unix time of the last receiver key-up the
+server observed. ``keyed`` is the node's last stats post and is set by a
+local radio key, not by network traffic. ``keytime`` is not used: it is
+seconds since any node event, including telemetry, and it is not tied to
+a clock. Transmit time and key-up counts are kept for the Busy column
+only. A rise in those counters is not treated as a key-up.
 """
 
 from __future__ import annotations
@@ -94,6 +98,15 @@ def _int(value, default: int = 0) -> int:
     return int(float(text))
 
 
+def _keyed(value) -> bool:
+    """True only for a real keyed flag. The string ``0`` is not keyed."""
+    if value is True or value == 1:
+        return True
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes"}
+    return False
+
+
 def _unix(value) -> float | None:
     if value is None or value is False or value == "":
         return None
@@ -162,7 +175,7 @@ def parse_node_stats(node: str, entry: dict[str, Any] | None, now: float) -> Sam
         txtime=txtime,
         keyups=_int(data.get("totalkeyups")),
         uptime=uptime,
-        keyed=bool(data.get("keyed")),
+        keyed=_keyed(data.get("keyed")),
         links=_links(data),
         busy_pct=busy,
         active=active,
@@ -187,16 +200,15 @@ def parse_multi_payload(nodes: list[str], payload: dict[str, Any], now: float) -
     return [parse_node_stats(node, found.get(str(node)), now) for node in nodes]
 
 
-def activity_from_sample(sample: Sample, now: float, inferred: float | None = None) -> Activity:
-    """Paint from keyed, lastkeyup, or a rise in the node's own counters.
+def activity_from_sample(sample: Sample, now: float) -> Activity:
+    """Paint from the receiver key flag and ``lastkeyup`` only.
 
-    ``lastkeyup`` is missing on many nodes right now, and ``keyed`` is often
-    stuck off during network traffic. A rise in ``totaltxtime`` or
-    ``totalkeyups`` between two scans is the fallback AllScan used.
+    A hub with no radio stays blank here even while it is passing traffic.
+    That is what the stats server reports: network audio does not set
+    ``keyed`` or ``lastkeyup``.
     """
-    heard = sample.last_keyup if sample.last_keyup is not None else inferred
+    heard = sample.last_keyup
     recent = heard is not None and 0 <= now - heard <= LASTKEYUP_RECENT
-    keyed = sample.keyed or recent
     if sample.keyed:
         heat = 100
     elif recent:
@@ -211,17 +223,10 @@ def activity_from_sample(sample: Sample, now: float, inferred: float | None = No
         links=sample.links,
         active=sample.active,
         web=sample.web,
-        keyed=keyed,
+        keyed=sample.keyed,
         last_keyup=heard,
         updated=now,
     )
-
-
-@dataclass
-class _Counters:
-    txtime: int = 0
-    keyups: int = 0
-    heard: float | None = None
 
 
 @dataclass
@@ -230,22 +235,12 @@ class StatsCache:
 
     latest: dict[str, Activity] = field(default_factory=dict)
     seen: dict[str, float] = field(default_factory=dict)
-    counters: dict[str, _Counters] = field(default_factory=dict)
 
     def observe(self, sample: Sample, now: float | None = None) -> Activity:
         now = time.time() if now is None else now
         if sample.error:
             return self.remember(Activity(node=sample.node, error=sample.error, updated=now))
-        previous = self.counters.get(sample.node)
-        inferred = previous.heard if previous else None
-        if sample.last_keyup is not None:
-            inferred = sample.last_keyup
-        elif previous is not None and (
-            sample.txtime > previous.txtime or sample.keyups > previous.keyups
-        ):
-            inferred = now
-        self.counters[sample.node] = _Counters(sample.txtime, sample.keyups, inferred)
-        return self.remember(activity_from_sample(sample, now, inferred))
+        return self.remember(activity_from_sample(sample, now))
 
     def remember(self, activity: Activity) -> Activity:
         self.latest[activity.node] = activity

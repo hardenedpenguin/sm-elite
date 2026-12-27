@@ -1095,7 +1095,7 @@ function applyStat(row, stat, item) {
     mark.className = "swatch";
     mark.style.background = heatColor(stat.tx_pct || (stat.keyed ? 100 : 40));
     mark.style.color = "white";
-    mark.textContent = stat.keyed && !(stat.last_keyup && Date.now() / 1000 - stat.last_keyup > 20) ? "TX" : "●";
+    mark.textContent = stat.keyed ? "TX" : "●";
   } else if (stat.active && stat.web) {
     mark.className = "swatch web";
     mark.style.background = "";
@@ -1110,7 +1110,7 @@ function applyStat(row, stat, item) {
     mark.textContent = "·";
   }
   keyed.textContent = stat.last_keyup ? agoLabel(stat.last_keyup) : "";
-  keyed.title = parrot ? "Parrot nodes are left out of the recently keyed highlight" : (stat.last_keyup ? "Last key event the stats server received" : "");
+  keyed.title = parrot ? "Parrot nodes are left out of the recently keyed highlight" : (stat.last_keyup ? "Last receiver key-up the stats server recorded" : "");
   busy.textContent = stat.busy_pct == null ? "" : `${stat.busy_pct}%`;
   busy.title = "Share of this node's uptime that it has been transmitting";
   links.textContent = stat.links ? String(stat.links) : "";
