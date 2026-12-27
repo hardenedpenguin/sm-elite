@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from smelite.commands import CommandError, action_command, check_command
-from smelite.favorites import add_favorite, parse_favorites, remove_favorite, render_favorites, save_file, load_file
+from smelite.favorites import add_favorite, edit_favorite, move_favorite, parse_favorites, remove_favorite, render_favorites, save_file, load_file
 from smelite.stats import (
     STATS_POLL_MIN,
     Sample,
@@ -63,6 +63,11 @@ class FavoriteTests(unittest.TestCase):
                 load_file(directory, "../secrets.ini")
         removed = remove_favorite(items, "27339")
         self.assertEqual([item.node for item in removed if item.node], ["28404"])
+        renamed = edit_favorite(items, "28404", "  San Diego hub ")
+        self.assertEqual(renamed[2].label, "San Diego hub")
+        moved = move_favorite(renamed, "28404", "up")
+        self.assertEqual([item.node for item in moved], ["27339", "28404", None])
+        self.assertEqual([item.node for item in move_favorite(moved, "27339", "up")], ["27339", "28404", None])
 
     def test_supermon_ng_layout(self):
         text = '\n'.join([

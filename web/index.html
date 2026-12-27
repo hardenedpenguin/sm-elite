@@ -337,6 +337,23 @@
     </div>
   </dialog>
 
+  <dialog id="fav-edit-dialog">
+    <form id="fav-edit-form">
+      <h2>Edit favorite</h2>
+      <p id="fav-edit-node" class="hint"></p>
+      <label>Name <input name="label" id="fav-edit-label" maxlength="80" required></label>
+      <div class="dialog-actions">
+        <button type="button" id="fav-edit-up" class="ghost">Move up</button>
+        <button type="button" id="fav-edit-down" class="ghost">Move down</button>
+      </div>
+      <p id="fav-edit-error" class="form-error"></p>
+      <div class="dialog-actions">
+        <button type="button" id="fav-edit-close" class="ghost">Cancel</button>
+        <button type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="display-dialog" class="wide">
     <h2>Display</h2>
     <p class="hint">Choose what this browser shows. Other browsers and users keep their own choices. The top-bar temp, load, and disk figures are for this SM-Elite server.</p>

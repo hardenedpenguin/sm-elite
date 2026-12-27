@@ -645,8 +645,41 @@ function favoriteSaved(node) {
   return state.favorites.some((item) => item.node === node && (!item.only || item.only === state.favScope));
 }
 
+function isParrot(item) {
+  return /parrot/i.test([item.label, item.call, item.detail, item.location].filter(Boolean).join(" "));
+}
+
+function favoriteGroups(items) {
+  const groups = [];
+  let current = { header: null, rows: [] };
+  for (const item of items) {
+    if (item.header) {
+      if (current.header || current.rows.length) groups.push(current);
+      current = { header: item, rows: [] };
+    } else {
+      current.rows.push(item);
+    }
+  }
+  if (current.header || current.rows.length || !groups.length) groups.push(current);
+  return groups;
+}
+
+function orderedFavorites() {
+  const groups = favoriteGroups(state.favorites);
+  const ordered = [];
+  for (const group of groups) {
+    if (group.header) ordered.push(group.header);
+    const rows = state.sortKey === "file" ? group.rows : [...group.rows].sort((a, b) => compareFav(a, b));
+    ordered.push(...rows);
+  }
+  return ordered;
+}
+
 function renderFavorites() {
   const host = $("favorites");
+  const typing = document.activeElement && host.contains(document.activeElement) && document.activeElement.id !== "fav-file";
+  const nodeDraft = $("fav-node")?.value || "";
+  const labelDraft = $("fav-label")?.value || "";
   host.replaceChildren();
   const head = document.createElement("div");
   head.className = "fav-head";
@@ -656,6 +689,7 @@ function renderFavorites() {
   const tools = document.createElement("div");
   tools.className = "fav-tools";
   const picker = document.createElement("select");
+  picker.id = "fav-file";
   for (const name of state.boot.favorites || []) {
     const option = document.createElement("option");
     option.value = name;
@@ -671,9 +705,11 @@ function renderFavorites() {
     node.placeholder = "Node";
     node.size = 6;
     node.id = "fav-node";
+    node.value = nodeDraft;
     const label = document.createElement("input");
     label.placeholder = "Name";
     label.id = "fav-label";
+    label.value = labelDraft;
     const add = document.createElement("button");
     add.type = "button";
     add.textContent = "Add";
@@ -705,12 +741,18 @@ function renderFavorites() {
     scan.textContent = "Activity scan uses the AllStar stats service. Nodes are not connected just to see if they are busy.";
   }
   host.append(scan);
+  host.append(favoriteTable());
+  if (typing && $("fav-node")) $("fav-node").focus();
+}
+
+function favoriteTable() {
   const table = document.createElement("table");
   const thead = document.createElement("thead");
   const header = document.createElement("tr");
-  for (const column of [["#", "tx"], ["Node", "node"], ["Name", "label"], ["Call", "call"], ["Where", "location"], ["Keyed", "busy"], ["Links", "links"]]) {
+  for (const column of [["#", "tx"], ["Node", "node"], ["Name", "label"], ["Call", "call"], ["Where", "location"], ["Keyed", "busy"], ["Busy", "rx"], ["Links", "links"]]) {
     const cell = document.createElement("th");
     cell.textContent = column[0];
+    if (column[1] === "rx") cell.className = "fav-busy";
     cell.addEventListener("click", () => {
       state.sortDir = state.sortKey === column[1] ? -state.sortDir : 1;
       state.sortKey = column[1];
@@ -722,14 +764,12 @@ function renderFavorites() {
   table.append(thead);
   const body = document.createElement("tbody");
   const linked = linkedIds();
-  const rows = state.favorites.filter((item) => !item.header);
-  const headers = state.favorites.filter((item) => item.header);
-  const sorted = [...rows].sort((a, b) => compareFav(a, b));
-  for (const item of [...headers, ...sorted]) {
+  for (const item of orderedFavorites()) {
     if (item.header) {
       const row = document.createElement("tr");
+      row.className = "fav-header";
       const cell = document.createElement("td");
-      cell.colSpan = 7;
+      cell.colSpan = 8;
       cell.textContent = item.label;
       row.append(cell);
       body.append(row);
@@ -737,6 +777,7 @@ function renderFavorites() {
     }
     const row = document.createElement("tr");
     row.dataset.node = item.node;
+    if (item.only) row.dataset.only = item.only;
     const swatch = document.createElement("td");
     const mark = document.createElement("span");
     mark.className = "swatch";
@@ -753,15 +794,25 @@ function renderFavorites() {
     nodeCell.addEventListener("click", () => selectFavorite(item));
     nodeCell.addEventListener("dblclick", () => selectFavorite(item, { connect: true }));
     if (operator()) {
+      const editable = !item.only || canCommand(item.only);
+      const from = item.only ? `node ${item.only}'s favorites` : "favorites";
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "ghost fav-edit";
+      edit.textContent = "Edit";
+      edit.hidden = !editable;
+      edit.title = `Edit ${item.node} in ${from}`;
+      edit.addEventListener("click", (event) => {
+        event.stopPropagation();
+        openFavoriteEdit(item);
+      });
       const button = document.createElement("button");
       button.type = "button";
       button.className = "ghost fav-remove";
       button.textContent = "×";
-      const removable = !item.only || canCommand(item.only);
-      const from = item.only ? `node ${item.only}'s favorites` : "favorites";
       button.title = `Remove ${item.node} from ${from}`;
       button.setAttribute("aria-label", `Remove ${item.node} from ${from}`);
-      button.hidden = !removable;
+      button.hidden = !editable;
       button.addEventListener("click", async (event) => {
         event.stopPropagation();
         if (!confirm(`Remove ${item.node} from ${from}?`)) return;
@@ -775,7 +826,7 @@ function renderFavorites() {
           showResult("Favorites", error.message);
         }
       });
-      nodeCell.append(button);
+      nodeCell.append(edit, button);
     }
     const name = document.createElement("td");
     name.textContent = item.label || item.detail || "";
@@ -790,14 +841,51 @@ function renderFavorites() {
     call.textContent = item.call || "";
     const where = document.createElement("td");
     where.textContent = item.location || "";
+    const keyed = document.createElement("td");
     const busy = document.createElement("td");
+    busy.className = "fav-busy";
     const links = document.createElement("td");
-    row.append(swatch, nodeCell, name, call, where, busy, links);
-    applyStat(row, state.stats.get(item.node));
+    row.append(swatch, nodeCell, name, call, where, keyed, busy, links);
+    applyStat(row, state.stats.get(item.node), item);
     body.append(row);
   }
   table.append(body);
-  host.append(table);
+  return table;
+}
+
+let favEdit = null;
+
+function openFavoriteEdit(item) {
+  favEdit = item;
+  $("fav-edit-node").textContent = item.only ? `${item.node} · node ${item.only} only` : item.node;
+  $("fav-edit-label").value = item.label || "";
+  $("fav-edit-error").textContent = "";
+  $("fav-edit-dialog").showModal();
+}
+
+async function saveFavoriteEdit(move) {
+  if (!favEdit) return;
+  $("fav-edit-error").textContent = "";
+  try {
+    await api("/api/favorites/edit", {
+      method: "POST",
+      body: {
+        file: state.favFile,
+        node: favEdit.node,
+        only: favEdit.only || "",
+        label: $("fav-edit-label").value,
+        move: move || "",
+      },
+    });
+    if (!move) $("fav-edit-dialog").close();
+    await loadFavorites(state.favFile);
+    if (move) {
+      const again = state.favorites.find((item) => item.node === favEdit.node && (item.only || "") === (favEdit.only || ""));
+      if (again) openFavoriteEdit(again);
+    }
+  } catch (error) {
+    $("fav-edit-error").textContent = error.message;
+  }
 }
 
 function compareFav(a, b) {
@@ -805,8 +893,9 @@ function compareFav(a, b) {
   const statA = state.stats.get(a.node) || {};
   const statB = state.stats.get(b.node) || {};
   const value = (item, stat) => {
-    if (key === "tx") return stat.keyed ? 1e12 : (stat.last_keyup || 0);
-    if (key === "busy") return stat.last_keyup || 0;
+    if (key === "tx") return isParrot(item) ? 0 : (stat.keyed ? 1e12 : (stat.last_keyup || 0));
+    if (key === "busy") return isParrot(item) ? 0 : (stat.last_keyup || 0);
+    if (key === "rx") return stat.busy_pct || 0;
     if (key === "links") return stat.links || 0;
     if (key === "node") return Number(item.node) || 0;
     return (item[key] || "").toLowerCase();
@@ -818,12 +907,16 @@ function compareFav(a, b) {
   return 0;
 }
 
-function applyStat(row, stat) {
+function applyStat(row, stat, item) {
   if (!row || !stat) return;
   const mark = row.querySelector(".swatch");
-  const busy = row.children[5];
-  const links = row.children[6];
-  if (stat.keyed || (stat.last_keyup && Date.now() / 1000 - stat.last_keyup <= 180)) {
+  const keyed = row.children[5];
+  const busy = row.children[6];
+  const links = row.children[7];
+  const parrot = item ? isParrot(item) : row.dataset.parrot === "1";
+  if (item) row.dataset.parrot = parrot ? "1" : "0";
+  const recent = !parrot && (stat.keyed || (stat.last_keyup && Date.now() / 1000 - stat.last_keyup <= 180));
+  if (recent) {
     mark.className = "swatch";
     mark.style.background = heatColor(stat.tx_pct || (stat.keyed ? 100 : 40));
     mark.style.color = "white";
@@ -841,22 +934,32 @@ function applyStat(row, stat) {
     mark.style.background = "";
     mark.textContent = "·";
   }
-  busy.textContent = stat.last_keyup ? agoLabel(stat.last_keyup) : "";
-  busy.title = stat.last_keyup ? "Last key event the stats server received" : "";
+  keyed.textContent = stat.last_keyup ? agoLabel(stat.last_keyup) : "";
+  keyed.title = parrot ? "Parrot nodes are left out of the recently keyed highlight" : (stat.last_keyup ? "Last key event the stats server received" : "");
+  busy.textContent = stat.busy_pct == null ? "" : `${stat.busy_pct}%`;
+  busy.title = "Share of this node's uptime that it has been transmitting";
   links.textContent = stat.links ? String(stat.links) : "";
 }
 
 function paintFavoriteLinks() {
   const linked = linkedIds();
-  for (const cell of document.querySelectorAll("#favorites td.node")) {
-    cell.classList.toggle("linked", linked.has(cell.textContent));
+  for (const row of document.querySelectorAll("#favorites tr[data-node]")) {
+    const cell = row.querySelector("td.node");
+    if (cell) cell.classList.toggle("linked", linked.has(row.dataset.node));
   }
 }
 
 function paintStats(stat) {
   state.stats.set(stat.node, stat);
-  const row = document.querySelector(`#favorites tr[data-node="${nodeAttr(stat.node)}"]`);
-  applyStat(row, stat);
+  if (["tx", "busy", "rx", "links"].includes(state.sortKey)) {
+    const table = document.querySelector("#favorites table");
+    if (table) table.replaceWith(favoriteTable());
+  } else {
+    for (const row of document.querySelectorAll(`#favorites tr[data-node="${nodeAttr(stat.node)}"]`)) {
+      const item = state.favorites.find((entry) => entry.node === stat.node && (entry.only || "") === (row.dataset.only || ""));
+      applyStat(row, stat, item);
+    }
+  }
   const line = $("scan-line");
   if (line && !stat.error) {
     const hot = stat.last_keyup ? ` · keyed ${agoLabel(stat.last_keyup)}` : "";
@@ -1326,6 +1429,9 @@ const DISPLAY_PARTS = [
     ["col-state", "State"],
     ["col-mode", "Mode"],
   ]],
+  ["Favorites", [
+    ["fav-busy", "Busy percent"],
+  ]],
 ];
 const HEARD_ROWS = [5, 10, 25, 50];
 const FORECAST_DAYS = [0, 5, 7];
@@ -1724,6 +1830,13 @@ function wireMenus() {
 }
 
 function wireDialogs() {
+  $("fav-edit-close").addEventListener("click", () => $("fav-edit-dialog").close());
+  $("fav-edit-up").addEventListener("click", () => saveFavoriteEdit("up"));
+  $("fav-edit-down").addEventListener("click", () => saveFavoriteEdit("down"));
+  $("fav-edit-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveFavoriteEdit("");
+  });
   $("login-btn").addEventListener("click", () => {
     $("login-error").textContent = "";
     $("login-dialog").showModal();

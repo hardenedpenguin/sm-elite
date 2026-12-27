@@ -515,7 +515,10 @@ body.hide-col-recv .card table :is(th, td):nth-child(3),
 body.hide-col-connected .card table :is(th, td):nth-child(4),
 body.hide-col-dir .card table :is(th, td):nth-child(5),
 body.hide-col-state .card table :is(th, td):nth-child(6),
-body.hide-col-mode .card table :is(th, td):nth-child(7) { display: none !important; }
+body.hide-col-mode .card table :is(th, td):nth-child(7),
+body.hide-fav-busy #favorites :is(th, td).fav-busy { display: none !important; }
+#favorites tr.fav-header td { font-weight: 700; color: var(--muted); }
+#favorites button.fav-edit { margin-left: 0.2rem; padding: 0.05rem 0.35rem; }
 body.hide-finder.hide-heard.hide-favorites .layout:not(:has(#voters:not([hidden]))),
 body.hide-finder.hide-heard.hide-favorites.hide-voters .layout { grid-template-columns: 1fr; }
 body.hide-finder.hide-heard.hide-favorites .layout:not(:has(#voters:not([hidden]))) .side,

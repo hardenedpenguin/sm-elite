@@ -8,7 +8,7 @@ from aiohttp.test_utils import AioHTTPTestCase
 
 from smelite.auth import User
 from smelite.favorites import load_file
-from smelite.server import favorites_add, favorites_delete, favorites_get
+from smelite.server import favorites_add, favorites_delete, favorites_edit, favorites_get
 
 SEED = """[general]
 label[] = "East Coast"
@@ -56,6 +56,7 @@ class FavoriteScopeTests(AioHTTPTestCase):
         app["engine"] = self.engine
         app.router.add_get("/api/favorites", favorites_get)
         app.router.add_post("/api/favorites", favorites_add)
+        app.router.add_post("/api/favorites/edit", favorites_edit)
         app.router.add_delete("/api/favorites", favorites_delete)
         return app
 
@@ -124,6 +125,21 @@ class FavoriteScopeTests(AioHTTPTestCase):
         response = await self.client.delete("/api/favorites", json={"node": "43136"})
         self.assertEqual(response.status, 200, await response.text())
         self.assertEqual(self.sections(), [("27339", "general")])
+
+    async def test_rename_and_move_stay_in_their_own_list(self):
+        response = await self.client.post("/api/favorites/edit", json={
+            "node": "43136", "only": "546055", "label": "Radio 2.0",
+        })
+        self.assertEqual(response.status, 200, await response.text())
+        items = load_file(self.folder, "favorites.ini")
+        named = {(item.node, item.section): item.label for item in items}
+        self.assertEqual(named[("43136", "546055")], "Radio 2.0")
+        self.assertEqual(named[("43136", "546056")], "Other Hub")
+        self.user = User("op", "operator", ("546055",))
+        response = await self.client.post("/api/favorites/edit", json={
+            "node": "43136", "only": "546056", "label": "Nope",
+        })
+        self.assertEqual(response.status, 403)
 
 
 if __name__ == "__main__":

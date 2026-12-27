@@ -160,3 +160,40 @@ def remove_favorite(items: list[Favorite], node: str, sections: set[str] | None 
     if len(kept) == len(items):
         raise ValueError("favorite was not found")
     return kept
+
+
+def _locate(items: list[Favorite], node: str, section: str) -> int:
+    for index, item in enumerate(items):
+        if item.node == node and item.section == section:
+            return index
+    raise ValueError("favorite was not found")
+
+
+def edit_favorite(items: list[Favorite], node: str, label: str, section: str = GENERAL) -> list[Favorite]:
+    """Rename one favorite in ``section``."""
+    label = label.strip()
+    if not label:
+        raise ValueError("favorite name is required")
+    if len(label) > 80:
+        raise ValueError("favorite name is too long")
+    items = list(items)
+    index = _locate(items, node, section)
+    current = items[index]
+    items[index] = Favorite(label, current.cmd, current.node, current.section, current.listed)
+    return items
+
+
+def move_favorite(items: list[Favorite], node: str, direction: str, section: str = GENERAL) -> list[Favorite]:
+    """Move one favorite up or down among the other entries in the same section."""
+    if direction not in {"up", "down"}:
+        raise ValueError("move must be up or down")
+    items = list(items)
+    index = _locate(items, node, section)
+    step = -1 if direction == "up" else 1
+    cursor = index + step
+    while 0 <= cursor < len(items) and items[cursor].section != section:
+        cursor += step
+    if cursor < 0 or cursor >= len(items) or items[cursor].section != section:
+        return items
+    items[index], items[cursor] = items[cursor], items[index]
+    return items

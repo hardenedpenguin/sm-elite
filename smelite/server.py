@@ -22,7 +22,7 @@ from .astdb import search_directory
 from .auth import setup_code, setup_code_matches
 from .commands import NODE_RE, CommandError, action_command, check_command
 from .config import node_order
-from .favorites import GENERAL, Favorite, add_favorite, list_files, load_file, remove_favorite, save_file
+from .favorites import GENERAL, Favorite, add_favorite, edit_favorite, list_files, load_file, move_favorite, remove_favorite, save_file
 from .monitor import Engine
 from .schedule import ACTIONS as SCHEDULE_ACTIONS, Job, validate
 from . import forecast, sysinfo
@@ -71,6 +71,7 @@ def create_app(engine: Engine) -> web.Application:
     app.router.add_get("/api/actions", actions_list)
     app.router.add_get("/api/favorites", favorites_get)
     app.router.add_post("/api/favorites", favorites_add)
+    app.router.add_post("/api/favorites/edit", favorites_edit)
     app.router.add_delete("/api/favorites", favorites_delete)
     app.router.add_post("/api/favorites/watch", favorites_watch)
     app.router.add_get("/api/heard", heard)
@@ -684,6 +685,38 @@ async def favorites_add(request: web.Request) -> web.Response:
     except OSError as exc:
         return web.json_response({"error": f"could not save {name}: {exc.strerror or exc}"}, status=500)
     _log(request, "add favorite", target=node, detail=name if section == GENERAL else f"{name} · node {section} only")
+    return web.json_response({"ok": True})
+
+
+async def favorites_edit(request: web.Request) -> web.Response:
+    if _require(request, "operator") is None:
+        return web.json_response({"error": "operator required"}, status=401)
+    engine: Engine = request.app["engine"]
+    body = await _json(request)
+    name = str(body.get("file") or engine.favorite_file)
+    section = _favorite_scope(request, body)
+    node = str(body.get("node") or "").strip()
+    try:
+        items = load_file(engine.settings.favorites_dir, name)
+    except FileNotFoundError:
+        return web.json_response({"error": "favorites file was not found"}, status=404)
+    label = body.get("label")
+    move = str(body.get("move") or "").strip()
+    if label is not None:
+        items = edit_favorite(items, node, str(label), section)
+    if move:
+        items = move_favorite(items, node, move, section)
+    if label is None and not move:
+        raise ValueError("nothing to change")
+    try:
+        save_file(engine.settings.favorites_dir, name, items)
+    except OSError as exc:
+        return web.json_response({"error": f"could not save {name}: {exc.strerror or exc}"}, status=500)
+    detail = name if section == GENERAL else f"{name} · node {section} only"
+    if label is not None:
+        _log(request, "rename favorite", target=node, detail=detail)
+    if move:
+        _log(request, "move favorite", target=node, detail=f"{detail} · {move}")
     return web.json_response({"ok": True})
 
 
