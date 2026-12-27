@@ -761,6 +761,89 @@ function renderFavorites() {
   host.append(scan);
   host.append(favoriteTable());
   if (typing && $("fav-node")) $("fav-node").focus();
+  renderTouchBoard();
+}
+
+function favoriteHot(item, stat) {
+  if (!stat || isParrot(item)) return false;
+  return Boolean(stat.keyed || (stat.last_keyup && Date.now() / 1000 - stat.last_keyup <= 180));
+}
+
+function renderTouchBoard() {
+  const host = $("touch-grid");
+  if (!host) return;
+  host.replaceChildren();
+  const linked = linkedIds();
+  for (const item of state.favorites) {
+    if (item.header) {
+      const head = document.createElement("p");
+      head.className = "touch-head";
+      head.textContent = item.label;
+      host.append(head);
+      continue;
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "touch-fav";
+    const name = document.createElement("span");
+    name.className = "touch-name";
+    const meta = document.createElement("span");
+    meta.className = "touch-meta";
+    if (item.command) {
+      button.classList.add("command");
+      name.textContent = item.label || "Command";
+      meta.textContent = "Tap to run";
+      button.addEventListener("click", async () => {
+        if (!operator()) {
+          showResult("Login required", "Log in as an operator to run this command.");
+          return;
+        }
+        const local = item.only || state.local || state.selected[0];
+        if (item.only && !setLocalNode(item.only)) {
+          showResult("Not allowed", `Your account cannot control node ${item.only}.`);
+          return;
+        }
+        try {
+          const result = await api("/api/favorites/run", {
+            method: "POST",
+            body: { file: state.favFile, label: item.label, only: item.only || "", node: local },
+          });
+          showResult(result.command || "Command", result.detail || "OK");
+        } catch (error) {
+          showResult("Command rejected", error.message);
+        }
+      });
+    } else {
+      const stat = state.stats.get(item.node);
+      if (favoriteHot(item, stat)) button.classList.add("hot");
+      if (linked.has(item.node)) button.classList.add("linked");
+      name.textContent = item.label || item.call || item.node;
+      const bits = [item.node];
+      if (item.permanent) bits.push("permanent");
+      if (stat?.keyed) bits.push("keyed");
+      else if (stat?.active) bits.push("online");
+      meta.textContent = bits.join(" · ");
+      button.addEventListener("click", () => selectFavorite(item, { connect: true }));
+    }
+    button.append(name, meta);
+    host.append(button);
+  }
+  if (!host.children.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = state.favError || "No favorites in this file yet.";
+    host.append(empty);
+  }
+}
+
+function setFavoriteGrid(on) {
+  document.body.classList.toggle("fav-touch", on);
+  $("touch-board").hidden = !on;
+  const url = new URL(location.href);
+  if (on) url.searchParams.set("view", "touch");
+  else url.searchParams.delete("view");
+  history.replaceState(null, "", url);
+  if (on) renderTouchBoard();
 }
 
 function favoriteTable() {
@@ -1006,6 +1089,7 @@ function paintFavoriteLinks() {
     const cell = row.querySelector("td.node");
     if (cell) cell.classList.toggle("linked", linked.has(row.dataset.node));
   }
+  if (document.body.classList.contains("fav-touch")) renderTouchBoard();
 }
 
 function paintStats(stat) {
@@ -1019,6 +1103,7 @@ function paintStats(stat) {
       applyStat(row, stat, item);
     }
   }
+  if (document.body.classList.contains("fav-touch")) renderTouchBoard();
   const line = $("scan-line");
   if (line && !stat.error) {
     const hot = stat.last_keyup ? ` · keyed ${agoLabel(stat.last_keyup)}` : "";
@@ -1984,6 +2069,11 @@ function wireDialogs() {
     document.body.classList.toggle("touch");
     localStorage.setItem("smelite-touch", document.body.classList.contains("touch") ? "1" : "0");
   });
+  $("touch-grid-btn").addEventListener("click", () => {
+    closeMenus();
+    setFavoriteGrid(true);
+  });
+  $("touch-board-back").addEventListener("click", () => setFavoriteGrid(false));
   $("disconnect-first-btn").addEventListener("click", async () => {
     const next = !state.boot.disconnect_first_default;
     try {
@@ -3491,6 +3581,7 @@ async function openUsers() {
 
 async function boot() {
   if (localStorage.getItem("smelite-touch") === "1") document.body.classList.add("touch");
+  if (new URLSearchParams(location.search).get("view") === "touch") setFavoriteGrid(true);
   loadDisplay();
   state.boot = await api("/api/bootstrap");
   state.dropFirst = Boolean(state.boot.disconnect_first_default);

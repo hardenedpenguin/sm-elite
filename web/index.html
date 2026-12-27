@@ -30,6 +30,7 @@
           <button id="theme-btn" type="button" class="menu-item" role="menuitem">Theme</button>
           <button id="display-btn" type="button" class="menu-item" role="menuitem">Display</button>
           <button id="touch-btn" type="button" class="menu-item" role="menuitem">Touch</button>
+          <button id="touch-grid-btn" type="button" class="menu-item" role="menuitem">Favorites grid</button>
           <button id="alerts-btn" type="button" class="menu-item" role="menuitem">Alerts</button>
           <button id="disconnect-first-btn" type="button" class="menu-item" role="menuitem" hidden>Disconnect first: off</button>
         </div>
@@ -47,6 +48,13 @@
       <button id="login-btn" type="button">Log in</button>
     </div>
   </header>
+  <section id="touch-board" class="touch-board" hidden aria-label="Favorite buttons">
+    <div class="touch-board-bar">
+      <h2>Favorites</h2>
+      <button type="button" id="touch-board-back" class="ghost">Full page</button>
+    </div>
+    <div id="touch-grid" class="touch-grid"></div>
+  </section>
   <p id="welcome" class="welcome"></p>
   <p id="setup-banner" class="banner" hidden></p>
   <nav id="node-nav" class="node-nav" aria-label="Nodes"></nav>

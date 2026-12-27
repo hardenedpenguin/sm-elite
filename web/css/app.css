@@ -530,6 +530,38 @@ body.touch button, body.touch input, body.touch select { min-height: 2.8rem; fon
 body.touch .card, body.touch .panel { font-size: 1.05rem; }
 body.touch table { font-size: 1rem; }
 
+body.fav-touch .welcome,
+body.fav-touch #setup-banner,
+body.fav-touch #node-nav,
+body.fav-touch #control,
+body.fav-touch .layout,
+body.fav-touch .legend { display: none !important; }
+.touch-board { padding: 0.8rem 1rem 1.4rem; }
+.touch-board-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; margin-bottom: 0.8rem; }
+.touch-board-bar h2 { margin: 0; font-size: 1.25rem; }
+.touch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 0.7rem; }
+.touch-fav {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.2rem;
+  min-height: 6.6rem;
+  padding: 0.85rem 0.95rem;
+  text-align: left;
+  background: var(--bg-raise);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.touch-fav .touch-name { font-weight: 700; font-size: 1.05rem; }
+.touch-fav .touch-meta { color: var(--muted); font-size: 0.9rem; }
+.touch-fav.hot { background: color-mix(in srgb, var(--heat) 72%, var(--bg-raise)); color: white; }
+.touch-fav.hot .touch-meta { color: #f4e4e2; }
+.touch-fav.linked { outline: 2px solid var(--linked); }
+.touch-fav.command { border-style: dashed; }
+.touch-head { grid-column: 1 / -1; margin: 0.4rem 0 0; color: var(--muted); font-weight: 700; }
+
 @media (max-width: 980px) {
   .layout { grid-template-columns: 1fr; }
   .top { align-items: flex-start; }
