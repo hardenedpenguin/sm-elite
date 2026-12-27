@@ -19,6 +19,7 @@ class CleanTests(unittest.TestCase):
     def test_built_in_and_custom_themes(self):
         self.assertIsNone(themes.clean(None))
         self.assertEqual(themes.clean({"id": "seafoam", "colors": {"bg": "x"}}), {"id": "seafoam"})
+        self.assertEqual(themes.clean({"id": "easy-on-the-eyes"}), {"id": "easy-on-the-eyes"})
         custom = themes.clean({"id": "custom", "label": "  Club   colors ", "colors": {**COLORS, "bg": "#ABCDEF", "extra": "#000000"}})
         self.assertEqual(custom["label"], "Club colors")
         self.assertEqual(custom["colors"]["bg"], "#abcdef")
@@ -94,7 +95,7 @@ class SiteThemeTests(AioHTTPTestCase):
         self.assertEqual((await self.post(self.ada, {"id": "rainbow"})).status, 400)
         self.assertEqual((await self.post(self.ada, None)).status, 200)
         self.assertIsNone(self.engine.auth.get_setting("theme"))
-        self.assertEqual([entry[2] for entry in self.recorded], ["Club", "stock dark"])
+        self.assertEqual([entry[2] for entry in self.recorded], ["Club", "EasyOnTheEyes"])
 
     async def test_disconnect_first_default(self):
         denied = await self.client.post(

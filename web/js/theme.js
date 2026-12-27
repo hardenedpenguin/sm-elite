@@ -25,7 +25,17 @@ const STOCK_STATUS = {
   linked: "#3dbe86", keyed: "#e39b2b", heat: "#c4473a", idle: "#6d8294", danger: "#e15d5d",
 };
 
+const STOCK_THEME_ID = "easy-on-the-eyes";
+
 const BUILT_IN_THEMES = [
+  {
+    id: "easy-on-the-eyes", label: "EasyOnTheEyes",
+    colors: {
+      bg: "#10161c", "bg-raise": "#18222c", line: "#0882fd", text: "#e7eef4", muted: "#8ea3b5",
+      accent: "#7d2ef5", "accent-ink": "#ffffff", local: "#2ae5a6", network: "#3db7e8", telemetry: "#6b3cc8",
+      playback: "#0df892", linked: "#3dbe86", keyed: "#2ac5e5", heat: "#c4473a", idle: "#6d8294", danger: "#e15d5d",
+    },
+  },
   {
     id: "dark", label: "Dark",
     colors: {
@@ -117,7 +127,11 @@ function siteTheme(site = readJson(SITE_THEME_KEY, null)) {
     const colors = validColors(site.colors);
     if (colors) return { id: "site", label: site.label || "Custom", colors };
   }
-  return BUILT_IN_THEMES.find((theme) => theme.id === site?.id) || BUILT_IN_THEMES[0];
+  return BUILT_IN_THEMES.find((theme) => theme.id === site?.id) || stockTheme();
+}
+
+function stockTheme() {
+  return BUILT_IN_THEMES.find((theme) => theme.id === STOCK_THEME_ID) || BUILT_IN_THEMES[0];
 }
 
 function themeById(id) {
@@ -236,7 +250,7 @@ function renderThemes() {
   $("theme-site").hidden = !admin;
   if (admin) {
     const current = state.boot.site_theme;
-    $("theme-site-now").textContent = `Everyone who has not picked a theme sees ${current ? siteTheme(current).label : "Dark (the stock theme)"}.`;
+    $("theme-site-now").textContent = `Everyone who has not picked a theme sees ${current ? siteTheme(current).label : `${stockTheme().label} (the stock theme)`}.`;
     $("theme-site-clear").disabled = !current;
   }
 }
@@ -354,7 +368,7 @@ async function setSiteTheme(theme) {
     state.boot.site_theme = result.site_theme;
     rememberSiteTheme(result.site_theme);
     renderThemes();
-    themeStatus(result.site_theme ? `${siteTheme(result.site_theme).label} is now the site default.` : "The site default is the stock dark theme again.");
+    themeStatus(result.site_theme ? `${siteTheme(result.site_theme).label} is now the site default.` : `The site default is ${stockTheme().label} again.`);
   } catch (error) {
     themeStatus(error.message, true);
   }
@@ -390,6 +404,6 @@ function wireThemes() {
   });
   $("theme-site-set").addEventListener("click", () => setSiteTheme(chosenTheme()));
   $("theme-site-clear").addEventListener("click", () => {
-    if (confirm("Go back to the stock dark theme as the site default?")) setSiteTheme(null);
+    if (confirm(`Go back to ${stockTheme().label} as the site default?`)) setSiteTheme(null);
   });
 }

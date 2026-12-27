@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-BUILT_IN = ("dark", "light", "blue", "green", "seafoam", "neon-purple")
+BUILT_IN = ("easy-on-the-eyes", "dark", "light", "blue", "green", "seafoam", "neon-purple")
 COLOR_KEYS = (
     "bg", "bg-raise", "line", "text", "muted", "accent", "accent-ink",
     "local", "network", "telemetry", "playback", "idle", "linked", "keyed", "danger", "heat",
@@ -53,5 +53,5 @@ def clean(value: Any) -> dict | None:
 
 def label(theme: dict | None) -> str:
     if theme is None:
-        return "stock dark"
+        return "EasyOnTheEyes"
     return theme.get("label") or theme["id"]
