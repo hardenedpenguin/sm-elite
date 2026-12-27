@@ -46,7 +46,9 @@ Everything is original code, apart from the node status updater, which comes fro
 - **Who can connect**: edit the node's allow and deny lists, and drop a denied node that is linked right now.
 - **[Announce](docs/announce.md)**: type text and play it with Piper text-to-speech (asl3-tts 3.x or older piper), or upload your own MP3 or WAV, on this node only or on every connected link. Polite mode waits until nobody is talking. Save announcements and replay them later.
 - **[DVSwitch](docs/dvswitch.md)**: switch a bridged node between DMR, YSF, P25, NXDN, D-STAR, and the other DVSwitch modes, pick a talkgroup from your list or type one, and restart the bridge services.
-- **Keyup alerts**: a chime, an on-page notice, and (over HTTPS) a desktop notification when someone keys up on the nodes you pick.
+- **Keyup alerts**: a chime, an on-page notice, and (over HTTPS) a desktop notification when someone keys up on the nodes you pick. The same Alerts dialog can watch a list of nodes and alert if one drops offline.
+- **Listen Live**: a node stanza can set `listenlive` to a stream URL; the node card then shows a Listen Live link.
+- **More commands**: the menu includes the usual on-off controls for linking, incoming connections, autopatch, and telemetry, plus the node status dumps.
 - **System**: OS, CPU, memory, disks, temperature, addresses, service status, AllStar packages, and the Asterisk database.
 - **[Schedule](docs/schedule.md)**: connect, monitor, or disconnect a link, play a saved announcement, or run a command from `commands.ini` at a set time on chosen days of the week, or once on a date. Handy for linking to a net and dropping it afterwards.
 - **[Admin](docs/admin.md)**: reload or restart Asterisk, reboot or power off the server, edit `rpt.conf`, `iax.conf`, `extensions.conf`, and SM-Elite's own `asdb.txt` and `node_info.ini` with automatic backups, compare and restore backups, read the Asterisk log, and download or restore a [settings backup](docs/backup.md).

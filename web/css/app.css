@@ -518,6 +518,7 @@ body.hide-col-state .card table :is(th, td):nth-child(6),
 body.hide-col-mode .card table :is(th, td):nth-child(7),
 body.hide-fav-busy #favorites :is(th, td).fav-busy { display: none !important; }
 .card .conn-count { margin: 0.35rem 0 0; }
+.card header .listen-live { margin-left: auto; font-size: 0.9rem; }
 #favorites tr.fav-header td { font-weight: 700; color: var(--muted); }
 #favorites tr.fav-command td { font-weight: 600; }
 #favorites tr.fav-command button { margin-left: 0.45rem; }

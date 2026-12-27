@@ -446,6 +446,9 @@
     <label>Quiet time per node (seconds)
       <input id="alerts-quiet" type="number" min="0" max="3600" value="30">
     </label>
+    <label class="check"><input type="checkbox" id="rollcall-on"> Alert if a watched node drops offline</label>
+    <input id="rollcall-nodes" placeholder="546051, 27339" aria-label="Nodes to watch for going offline">
+    <p class="hint">Node numbers separated by commas. The page alerts once when a watched node goes from online to offline. Keep the tab open.</p>
     <div class="dialog-actions">
       <button type="button" id="alerts-test" class="ghost">Test</button>
       <button type="button" id="alerts-close">Done</button>

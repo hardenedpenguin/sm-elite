@@ -314,9 +314,10 @@ async def bootstrap(request: web.Request) -> web.Response:
             "label": node.label,
             "voters": node.voters,
             "extras": node.extras,
+            "listenlive": node.listenlive,
         })
         for extra in node.extras:
-            nodes.append({"id": extra, "system": node.system, "label": "", "voters": [], "extras": []})
+            nodes.append({"id": extra, "system": node.system, "label": "", "voters": [], "extras": [], "listenlive": ""})
     nodes.sort(key=lambda item: node_order(item["id"]))
     return web.json_response({
         "title": settings.title,

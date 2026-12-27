@@ -13,6 +13,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .stats import STATS_POLL_MAX, STATS_POLL_MIN, STATS_POLL_SECONDS
 
@@ -32,6 +33,7 @@ class NodeConfig:
     voters: list[str] = field(default_factory=list)
     extras: list[str] = field(default_factory=list)
     label: str = ""
+    listenlive: str = ""
 
     def ami(self) -> dict:
         return {
@@ -157,6 +159,17 @@ def node_order(node: str) -> tuple[int, int, str]:
     return (2, 0, node)
 
 
+def _listen_url(value: str) -> str:
+    text = value.strip().strip('"').strip("'")
+    if not text:
+        return ""
+    parsed = urlparse(text)
+    if parsed.scheme in {"http", "https"} and parsed.netloc and " " not in text:
+        return text
+    log.warning("listenlive URL is not an http(s) address; ignoring %r", text)
+    return ""
+
+
 def _split_nodes(value: str) -> list[str]:
     return [part.strip() for part in value.split(",") if part.strip()]
 
@@ -194,6 +207,7 @@ def _load_nodes(path: Path) -> tuple[list[NodeConfig], list[GroupConfig]]:
             voters=_split_nodes(entry.get("voters", "")),
             extras=_split_nodes(entry.get("multinodes", "")),
             label=entry.get("label", "").strip(),
+            listenlive=_listen_url(entry.get("listenlive", "")),
         ))
     return nodes, groups
 
@@ -210,6 +224,10 @@ def _load_commands(path: Path) -> list[CommandTemplate]:
             continue
         for command, label in parser.items(section):
             commands.append(CommandTemplate(command=command.strip(), label=label.strip() or command.strip()))
+    known = {item.command for item in commands}
+    for item in _default_commands():
+        if item.command not in known:
+            commands.append(item)
     return commands or _default_commands()
 
 
@@ -219,7 +237,19 @@ def _default_commands() -> list[CommandTemplate]:
         CommandTemplate("rpt cmd @ status 11", "Force ID"),
         CommandTemplate("rpt stats @", "Node stats"),
         CommandTemplate("rpt lstats @", "Link stats"),
+        CommandTemplate("rpt show channels @", "RPT channels"),
+        CommandTemplate("iax2 show channels", "IAX channels"),
         CommandTemplate("core show uptime", "Server uptime"),
+        CommandTemplate("iax2 show peers", "IAX peers"),
+        CommandTemplate("rpt cmd @ cop 11", "Enable linking"),
+        CommandTemplate("rpt cmd @ cop 12", "Disable linking"),
+        CommandTemplate("rpt cmd @ cop 50", "Enable incoming connections"),
+        CommandTemplate("rpt cmd @ cop 49", "Disable incoming connections"),
+        CommandTemplate("rpt cmd @ cop 9", "Enable autopatch"),
+        CommandTemplate("rpt cmd @ cop 10", "Disable autopatch"),
+        CommandTemplate("rpt cmd @ cop 33", "Enable telemetry"),
+        CommandTemplate("rpt cmd @ cop 34", "Disable telemetry"),
+        CommandTemplate("rpt cmd @ cop 35", "Telemetry on demand"),
     ]
 
 

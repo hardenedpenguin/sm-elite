@@ -494,6 +494,22 @@ function renderSnapshot(snap) {
   if (!state.selected.includes(snap.node)) return;
   const card = cardFor(snap.node);
   card.querySelector(".name").textContent = `${snap.node} · ${snap.desc || "Node"}`;
+  const info = (state.boot.nodes || []).find((node) => node.id === snap.node);
+  let live = card.querySelector(".listen-live");
+  if (info?.listenlive) {
+    if (!live) {
+      live = document.createElement("a");
+      live.className = "listen-live";
+      live.target = "_blank";
+      live.rel = "noopener noreferrer";
+      live.textContent = "Listen Live";
+      card.querySelector("header").append(live);
+    }
+    live.href = info.listenlive;
+    live.hidden = false;
+  } else if (live) {
+    live.hidden = true;
+  }
   const meta = [];
   if (!snap.online) meta.push(snap.error || "offline");
   else meta.push(uptimeLabel(snap.uptime));
@@ -1334,10 +1350,11 @@ async function loadHeard() {
 
 const ALERTS_KEY = "smelite-alerts";
 const alerts = {
-  settings: { on: false, who: "any", nodes: [], sound: true, desktop: false, quiet: 30 },
+  settings: { on: false, who: "any", nodes: [], sound: true, desktop: false, quiet: 30, rollOn: false, rollNodes: [] },
   seen: new Set(),
   last: new Map(),
   audio: null,
+  rollSeen: new Map(),
 };
 
 function loadAlertSettings() {
@@ -1346,7 +1363,7 @@ function loadAlertSettings() {
   } catch {
     localStorage.removeItem(ALERTS_KEY);
   }
-  $("alerts-btn").textContent = alerts.settings.on ? "Alerts on" : "Alerts";
+  $("alerts-btn").textContent = alerts.settings.on || alerts.settings.rollOn ? "Alerts on" : "Alerts";
 }
 
 function saveAlertSettings() {
@@ -1357,8 +1374,10 @@ function saveAlertSettings() {
   s.sound = $("alerts-sound").checked;
   s.desktop = $("alerts-desktop").checked && desktopAlertsUsable();
   s.quiet = Math.max(0, Math.min(3600, Number($("alerts-quiet").value) || 0));
+  s.rollOn = $("rollcall-on").checked;
+  s.rollNodes = $("rollcall-nodes").value.split(/[\s,]+/).map((part) => part.trim()).filter((part) => /^\d{1,8}$/.test(part));
   localStorage.setItem(ALERTS_KEY, JSON.stringify(s));
-  $("alerts-btn").textContent = s.on ? "Alerts on" : "Alerts";
+  $("alerts-btn").textContent = s.on || s.rollOn ? "Alerts on" : "Alerts";
 }
 
 function desktopAlertsUsable() {
@@ -1372,6 +1391,8 @@ function openAlerts() {
   $("alerts-nodes").value = s.nodes.join(", ");
   $("alerts-sound").checked = s.sound;
   $("alerts-quiet").value = s.quiet;
+  $("rollcall-on").checked = Boolean(s.rollOn);
+  $("rollcall-nodes").value = (s.rollNodes || []).join(", ");
   const usable = desktopAlertsUsable();
   $("alerts-desktop").disabled = !usable;
   $("alerts-desktop").checked = usable && s.desktop;
@@ -1433,6 +1454,15 @@ function fireAlert(text) {
   if (s.desktop && desktopAlertsUsable() && Notification.permission === "granted") {
     new Notification("SM-Elite", { body: text, tag: "smelite-keyup" });
   }
+}
+
+function checkRollCall(id, online, label) {
+  const s = alerts.settings;
+  if (!s.rollOn || !(s.rollNodes || []).includes(String(id))) return;
+  const key = String(id);
+  const prev = alerts.rollSeen.get(key);
+  alerts.rollSeen.set(key, Boolean(online));
+  if (prev === true && !online) fireAlert(`${label || key} dropped offline`);
 }
 
 function checkAlerts(message) {
@@ -1938,8 +1968,10 @@ function connectSocket() {
     if (message.type === "snapshot") {
       state.nodes.set(message.data.node, message.data);
       renderSnapshot(message.data);
+      checkRollCall(message.data.node, message.data.online, message.data.node);
     } else if (message.type === "stats") {
       paintStats(message.data);
+      checkRollCall(message.data.node, message.data.active, message.data.node);
     } else if (message.type === "voter") {
       state.voters.set(message.node, message.data);
       renderVoters();

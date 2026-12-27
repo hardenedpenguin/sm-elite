@@ -38,6 +38,7 @@ class ConfigTests(unittest.TestCase):
         self.assertTrue(settings.demo)
         self.assertEqual(settings.port, 8420)
         self.assertTrue(any(item.command.startswith("rpt stats") for item in settings.commands))
+        self.assertTrue(any(item.command == "rpt cmd @ cop 12" for item in settings.commands))
         self.assertEqual(settings.public, "read")
         self.assertTrue((settings.favorites_dir / "favorites.ini").is_file())
 
@@ -81,6 +82,21 @@ class ConfigTests(unittest.TestCase):
             ini.write_text("[server]\ndemo = yes\ndata_dir = data\n[sounds]\nengine = espeak\n")
             with mock.patch.object(config, "ASL3TTS_CONF", conf), self.assertLogs("smelite", "WARNING"):
                 self.assertEqual(load_settings(ini).tts_engine, "auto")
+
+    def test_old_commands_file_still_gets_the_usual_controls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "commands.ini").write_text("[syscmds]\nrpt cmd @ status 12 = Say time\n")
+            (root / "nodes.ini").write_text(
+                "[1998]\nhost = 127.0.0.1\nlistenlive = https://example.com/live\n"
+            )
+            ini = root / "smelite.ini"
+            ini.write_text("[server]\ndemo = yes\ndata_dir = data\n[nodes]\nfile = nodes.ini\n[commands]\nfile = commands.ini\n")
+            settings = load_settings(ini)
+            labels = {item.command: item.label for item in settings.commands}
+            self.assertEqual(labels["rpt cmd @ status 12"], "Say time")
+            self.assertEqual(labels["rpt cmd @ cop 11"], "Enable linking")
+            self.assertEqual(settings.nodes[0].listenlive, "https://example.com/live")
 
 
 if __name__ == "__main__":
