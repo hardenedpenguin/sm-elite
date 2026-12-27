@@ -1,11 +1,12 @@
 """AllStar Link stats cache.
 
-AllScan colors a favorites list from stats.allstarlink.org, but each browser
-polls on its own. ASL allows 30 per-node stats requests a minute per IP
-(https://allstarlink.github.io/developers/api/#stats-api). This cache does the
-scan once for the site, spaces starts at that budget, and keeps a short
-transmit average so the page can paint activity without connecting to those
-nodes.
+Favorites activity comes from the AllStarLink stats API. One POST to
+``/v1/stats/multi-nodes`` covers the whole list (up to 500 nodes, 3,600
+requests an hour per IP). Registration is ``now - regseconds <= 600``.
+``lastkeyup`` is the server's Unix time of the last key event it received;
+``keyed`` is only as good as the node's last stats post, and a network
+key-up often never sets it. Key-up counts and transmit time are not used
+as a live "this node is busy" signal.
 """
 
 from __future__ import annotations
@@ -17,13 +18,23 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
-# Per-node endpoint: 30 requests / minute / IP. Space starts, not completions,
-# so request latency does not waste budget.
+# Multi-nodes: 3600 / hour / IP. Default poll is well under that.
+STATS_MULTI_URL = "https://api.allstarlink.org/v1/stats/multi-nodes"
+STATS_MULTI_MAX = 500
+STATS_PER_HOUR = 3600
+STATS_POLL_SECONDS = 20.0
+STATS_POLL_MIN = 10.0
+STATS_POLL_MAX = 300.0
+# N8EI: a node is registered when now - regseconds is at most 600.
+REG_ACTIVE_SECONDS = 600
+# Show a favorite as recently keyed for this long after lastkeyup.
+LASTKEYUP_RECENT = 180
+RETRY_AFTER_MAX = 300.0
+# Kept so old [stats] min_gap_seconds values still parse.
 STATS_PER_MINUTE = 30
 STATS_MIN_GAP = 60.0 / STATS_PER_MINUTE
 STATS_MAX_GAP = 60.0
-RETRY_AFTER_MAX = 300.0
-STATS_NODE_URL = "https://stats.allstarlink.org/api/stats/{node}"
+STATS_NODE_URL = STATS_MULTI_URL
 
 
 @dataclass
@@ -37,6 +48,7 @@ class Sample:
     busy_pct: int | None = None
     active: bool = False
     web: bool = False
+    last_keyup: float | None = None
     at: float = 0.0
     error: str | None = None
 
@@ -50,6 +62,7 @@ class Activity:
     active: bool = False
     web: bool = False
     keyed: bool = False
+    last_keyup: float | None = None
     error: str | None = None
     updated: float = 0.0
 
@@ -62,98 +75,177 @@ class Activity:
             "active": self.active,
             "web": self.web,
             "keyed": self.keyed,
+            "last_keyup": self.last_keyup,
             "error": self.error,
             "updated": self.updated,
         }
 
 
-@dataclass
-class _Memory:
-    txtime: int = 0
-    keyups: int = 0
-    at: float = 0.0
-    average: int = 0
+def _int(value, default: int = 0) -> int:
+    if value is None or value is False:
+        return default
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    text = str(value).strip()
+    if not text:
+        return default
+    return int(float(text))
 
 
-def fold_activity(previous: _Memory | None, sample: Sample, now: float) -> tuple[_Memory, int]:
-    """Rolling transmit percent from keyed flag or txtime deltas.
-
-    ``keyed`` is often stuck at 0 on the public stats API, so a rise in
-    total transmit time between two samples is treated as activity. A jump
-    larger than the elapsed clock is discarded as a counter reset.
-    """
-    if sample.keyed:
-        memory = _Memory(sample.txtime, sample.keyups, now, 100)
-        return memory, 100
-    if previous is None or sample.txtime < previous.txtime or sample.keyups < previous.keyups:
-        memory = _Memory(sample.txtime, sample.keyups, now, 0)
-        return memory, 0
-    elapsed = max(now - previous.at, 0.001)
-    delta_tx = sample.txtime - previous.txtime
-    delta_keys = sample.keyups - previous.keyups
-    if delta_tx > 2 * elapsed or delta_keys > elapsed / 3:
-        delta_tx = 0
-    instant = int(min(100, round(100 * delta_tx / elapsed)))
-    if previous.average + instant > 2:
-        average = int(round(previous.average / 2 + instant / 2))
-    else:
-        average = 0
-    return _Memory(sample.txtime, sample.keyups, now, average), average
+def _unix(value) -> float | None:
+    if value is None or value is False or value == "":
+        return None
+    try:
+        stamp = float(value)
+    except (TypeError, ValueError):
+        return None
+    return stamp if math.isfinite(stamp) and stamp > 0 else None
 
 
-def parse_stats_payload(node: str, payload: dict[str, Any], now: float) -> Sample:
-    """Normalize the public stats JSON into one sample."""
-    stats = payload.get("stats") or {}
-    data = stats.get("data") or {}
-    info = payload.get("node") or {}
-    uptime = int(data.get("apprptuptime") or 0)
-    txtime = int(data.get("totaltxtime") or 0)
+def registered(regseconds, now: float) -> bool:
+    """True when the node registered in the last 10 minutes."""
+    stamp = _unix(regseconds)
+    if stamp is None:
+        return False
+    # New API stores the registration Unix time. A small value is the old
+    # "seconds since registration" form.
+    age = now - stamp if stamp > 1_000_000_000 else stamp
+    return 0 <= age <= REG_ACTIVE_SECONDS
+
+
+def _stats_data(stats) -> dict:
+    if not isinstance(stats, dict):
+        return {}
+    data = stats.get("data")
+    return data if isinstance(data, dict) else stats
+
+
+def _links(data: dict) -> int:
+    if "link_count" in data and data.get("link_count") is not None:
+        return max(0, _int(data.get("link_count")))
     links = data.get("links") or []
+    if isinstance(links, list):
+        return len(links)
+    return max(0, _int(links))
+
+
+def parse_node_stats(node: str, entry: dict[str, Any] | None, now: float) -> Sample:
+    """One multi-nodes (or per-node) record into a sample."""
+    if not isinstance(entry, dict):
+        return Sample(node=node, error="node not found", at=now)
+    stats = entry.get("stats")
+    data = _stats_data(stats) if stats else {}
+    info = entry.get("node") if isinstance(entry.get("node"), dict) else entry
+    uptime = _int(data.get("apprptuptime"))
+    txtime = _int(data.get("totaltxtime"))
     busy = None
     if uptime > 60 and txtime > 10:
         busy = int(round(100 * txtime / uptime))
-    status = str(info.get("Status") or "")
+    last = None
+    if isinstance(stats, dict):
+        last = _unix(stats.get("lastkeyup"))
+    if last is None:
+        last = _unix(data.get("lastkeyup"))
+    web = entry.get("webtransceiver")
+    if web is None:
+        web = info.get("access_webtransceiver") if isinstance(info, dict) else None
+    # Multi-nodes has no regseconds. A node is online when it still has a stats
+    # post; GET /v1/stats/{node} also carries registration time.
+    if isinstance(info, dict) and info.get("regseconds") is not None:
+        active = registered(info.get("regseconds"), now)
+    else:
+        active = isinstance(stats, dict)
     return Sample(
-        node=str(stats.get("node") or node),
+        node=str(entry.get("node") or (stats or {}).get("node") or node),
         txtime=txtime,
-        keyups=int(data.get("totalkeyups") or 0),
+        keyups=_int(data.get("totalkeyups")),
         uptime=uptime,
         keyed=bool(data.get("keyed")),
-        links=len(links) if isinstance(links, list) else int(links or 0),
+        links=_links(data),
         busy_pct=busy,
-        active=status.lower() == "active",
-        web=bool(info.get("access_webtransceiver")),
+        active=active,
+        web=str(web).lower() in {"1", "true", "yes"},
+        last_keyup=last,
         at=now,
     )
 
 
+def parse_stats_payload(node: str, payload: dict[str, Any], now: float) -> Sample:
+    """Normalize GET /v1/stats/{node} JSON into one sample."""
+    if not isinstance(payload, dict):
+        raise TypeError("stats payload must be an object")
+    return parse_node_stats(node, payload, now)
+
+
+def parse_multi_payload(nodes: list[str], payload: dict[str, Any], now: float) -> list[Sample]:
+    """Normalize POST /v1/stats/multi-nodes JSON into one sample per asked node."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("nodes"), dict):
+        raise TypeError("multi-nodes payload must have a nodes object")
+    found = payload["nodes"]
+    return [parse_node_stats(node, found.get(str(node)), now) for node in nodes]
+
+
+def activity_from_sample(sample: Sample, now: float, inferred: float | None = None) -> Activity:
+    """Paint from keyed, lastkeyup, or a rise in the node's own counters.
+
+    ``lastkeyup`` is missing on many nodes right now, and ``keyed`` is often
+    stuck off during network traffic. A rise in ``totaltxtime`` or
+    ``totalkeyups`` between two scans is the fallback AllScan used.
+    """
+    heard = sample.last_keyup if sample.last_keyup is not None else inferred
+    recent = heard is not None and 0 <= now - heard <= LASTKEYUP_RECENT
+    keyed = sample.keyed or recent
+    if sample.keyed:
+        heat = 100
+    elif recent:
+        age = now - heard
+        heat = max(15, int(round(100 * (1 - age / LASTKEYUP_RECENT))))
+    else:
+        heat = 0
+    return Activity(
+        node=sample.node,
+        tx_pct=heat,
+        busy_pct=sample.busy_pct,
+        links=sample.links,
+        active=sample.active,
+        web=sample.web,
+        keyed=keyed,
+        last_keyup=heard,
+        updated=now,
+    )
+
+
+@dataclass
+class _Counters:
+    txtime: int = 0
+    keyups: int = 0
+    heard: float | None = None
+
+
 @dataclass
 class StatsCache:
-    """Remember the latest sample and the smoothed transmit percent."""
+    """Remember the latest activity for each favorite."""
 
-    memory: dict[str, _Memory] = field(default_factory=dict)
     latest: dict[str, Activity] = field(default_factory=dict)
-    # Monotonic scan stamps; ``Activity.updated`` stays wall-clock for the page.
     seen: dict[str, float] = field(default_factory=dict)
+    counters: dict[str, _Counters] = field(default_factory=dict)
 
     def observe(self, sample: Sample, now: float | None = None) -> Activity:
         now = time.time() if now is None else now
         if sample.error:
             return self.remember(Activity(node=sample.node, error=sample.error, updated=now))
-        previous = self.memory.get(sample.node)
-        memory, tx_pct = fold_activity(previous, sample, now)
-        self.memory[sample.node] = memory
-        activity = Activity(
-            node=sample.node,
-            tx_pct=tx_pct,
-            busy_pct=sample.busy_pct,
-            links=sample.links,
-            active=sample.active,
-            web=sample.web,
-            keyed=sample.keyed or tx_pct > 5,
-            updated=now,
-        )
-        return self.remember(activity)
+        previous = self.counters.get(sample.node)
+        inferred = previous.heard if previous else None
+        if sample.last_keyup is not None:
+            inferred = sample.last_keyup
+        elif previous is not None and (
+            sample.txtime > previous.txtime or sample.keyups > previous.keyups
+        ):
+            inferred = now
+        self.counters[sample.node] = _Counters(sample.txtime, sample.keyups, inferred)
+        return self.remember(activity_from_sample(sample, now, inferred))
 
     def remember(self, activity: Activity) -> Activity:
         self.latest[activity.node] = activity
@@ -173,13 +265,12 @@ class StatsCache:
 
 
 class StatsLimiter:
-    """Space per-node stats request starts within ASL's 30/minute budget."""
+    """Space multi-nodes polls, and honor 429 Retry-After."""
 
-    def __init__(self, gap: float = STATS_MIN_GAP, per_minute: int = STATS_PER_MINUTE):
+    def __init__(self, gap: float = STATS_POLL_SECONDS, per_minute: int = 0):
         gap = float(gap)
-        # max() with nan returns nan, and an infinite gap would stall the loop forever.
-        self.gap = min(max(gap, STATS_MIN_GAP), STATS_MAX_GAP) if math.isfinite(gap) else STATS_MIN_GAP
-        self.per_minute = max(1, int(per_minute))
+        self.gap = min(max(gap, STATS_POLL_MIN), STATS_POLL_MAX) if math.isfinite(gap) else STATS_POLL_SECONDS
+        self.per_minute = max(1, int(per_minute) or max(1, int(60 / self.gap)))
         self._times: deque[float] = deque()
         self._next = 0.0
         self._lock = asyncio.Lock()
@@ -205,7 +296,6 @@ class StatsLimiter:
     async def backoff(self, seconds: float) -> None:
         """Pause after a 429 so the next wait() does not immediately retry."""
         seconds = float(seconds)
-        # nan/inf would park _next forever; treat them like any oversized value.
         if not math.isfinite(seconds):
             seconds = RETRY_AFTER_MAX
         delay = max(min(seconds, RETRY_AFTER_MAX), self.gap)

@@ -105,7 +105,7 @@ class EngineFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("poll", logged.output[0])
 
     async def test_malformed_stats_payload_is_recorded_as_an_error(self):
-        for payload in ([], {"stats": "x"}, {"stats": {"data": {"totaltxtime": "12.5"}}}, {"stats": {"data": {"links": {"a": 1}}}}):
+        for payload in ([], {"nodes": "x"}, {"nodes": {"2000": {"stats": {"totaltxtime": "nope"}}}}):
             response = mock.MagicMock(status=200)
             response.json = mock.AsyncMock(return_value=payload)
             context = mock.MagicMock()
@@ -113,9 +113,12 @@ class EngineFailureTests(unittest.IsolatedAsyncioTestCase):
             context.__aexit__ = mock.AsyncMock(return_value=False)
             engine = SimpleNamespace(
                 settings=SimpleNamespace(demo=False),
-                http=SimpleNamespace(get=lambda url: context),
+                http=SimpleNamespace(post=lambda url, json=None: context),
                 stats=StatsCache(),
+                stats_limit=SimpleNamespace(backoff=mock.AsyncMock()),
+                _retry_after=lambda response: 15,
             )
+            engine._fetch_stats_batch = lambda nodes: Engine._fetch_stats_batch(engine, nodes)
             activity = await Engine._fetch_stats(engine, "2000")
             self.assertEqual(activity.error, "stats unparseable", payload)
 

@@ -180,8 +180,8 @@ refresh_minutes = 15
 
 [stats]
 enabled = yes
-; ASL allows 30 per-node stats requests per minute per IP (2s minimum).
-min_gap_seconds = 2.2
+; Seconds between favorites scans. One scan posts the whole list (ASL: 3600/hour).
+min_gap_seconds = 20
 
 [history]
 enabled = yes

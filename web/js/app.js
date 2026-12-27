@@ -708,7 +708,7 @@ function renderFavorites() {
   const table = document.createElement("table");
   const thead = document.createElement("thead");
   const header = document.createElement("tr");
-  for (const column of [["#", "tx"], ["Node", "node"], ["Name", "label"], ["Call", "call"], ["Where", "location"], ["Rx%", "busy"], ["Links", "links"]]) {
+  for (const column of [["#", "tx"], ["Node", "node"], ["Name", "label"], ["Call", "call"], ["Where", "location"], ["Keyed", "busy"], ["Links", "links"]]) {
     const cell = document.createElement("th");
     cell.textContent = column[0];
     cell.addEventListener("click", () => {
@@ -805,8 +805,8 @@ function compareFav(a, b) {
   const statA = state.stats.get(a.node) || {};
   const statB = state.stats.get(b.node) || {};
   const value = (item, stat) => {
-    if (key === "tx") return stat.tx_pct || 0;
-    if (key === "busy") return stat.busy_pct || 0;
+    if (key === "tx") return stat.keyed ? 1e12 : (stat.last_keyup || 0);
+    if (key === "busy") return stat.last_keyup || 0;
     if (key === "links") return stat.links || 0;
     if (key === "node") return Number(item.node) || 0;
     return (item[key] || "").toLowerCase();
@@ -823,11 +823,11 @@ function applyStat(row, stat) {
   const mark = row.querySelector(".swatch");
   const busy = row.children[5];
   const links = row.children[6];
-  if (stat.tx_pct > 5) {
+  if (stat.keyed || (stat.last_keyup && Date.now() / 1000 - stat.last_keyup <= 180)) {
     mark.className = "swatch";
-    mark.style.background = heatColor(stat.tx_pct);
+    mark.style.background = heatColor(stat.tx_pct || (stat.keyed ? 100 : 40));
     mark.style.color = "white";
-    mark.textContent = String(stat.tx_pct);
+    mark.textContent = stat.keyed && !(stat.last_keyup && Date.now() / 1000 - stat.last_keyup > 20) ? "TX" : "●";
   } else if (stat.active && stat.web) {
     mark.className = "swatch web";
     mark.style.background = "";
@@ -841,7 +841,8 @@ function applyStat(row, stat) {
     mark.style.background = "";
     mark.textContent = "·";
   }
-  busy.textContent = stat.busy_pct === null || stat.busy_pct === undefined ? "" : `${stat.busy_pct}%`;
+  busy.textContent = stat.last_keyup ? agoLabel(stat.last_keyup) : "";
+  busy.title = stat.last_keyup ? "Last key event the stats server received" : "";
   links.textContent = stat.links ? String(stat.links) : "";
 }
 
@@ -858,7 +859,7 @@ function paintStats(stat) {
   applyStat(row, stat);
   const line = $("scan-line");
   if (line && !stat.error) {
-    const hot = stat.tx_pct > 5 ? ` · Tx ${stat.tx_pct}%` : "";
+    const hot = stat.last_keyup ? ` · keyed ${agoLabel(stat.last_keyup)}` : "";
     line.textContent = `Last sample ${stat.node}${hot}`;
   }
 }

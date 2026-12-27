@@ -15,7 +15,7 @@ const THEME_COLORS = [
   { key: "playback", label: "Playback", group: "status" },
   { key: "linked", label: "Connected", group: "status" },
   { key: "keyed", label: "Transmitting", group: "status" },
-  { key: "heat", label: "Favorite activity", group: "status" },
+  { key: "heat", label: "Favorite keyed recently", group: "status" },
   { key: "idle", label: "Idle", group: "status" },
   { key: "danger", label: "Warnings and errors", group: "status" },
 ];

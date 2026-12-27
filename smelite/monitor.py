@@ -2,8 +2,8 @@
 
 Configured nodes are polled continuously while the last-heard log is on, so
 key-ups are recorded with no browser open. With the log off, AMI is only
-polled while someone is watching. Favorites activity comes from the public
-AllStar stats API at up to 30 per-node requests per minute.
+polled while someone is watching. Favorites activity comes from the AllStarLink
+multi-nodes stats API, one request for the whole list.
 """
 
 from __future__ import annotations
@@ -33,7 +33,16 @@ from .config import Settings
 from .favorites import load_file
 from .history import HistoryStore, KeyTracker
 from .parser import build_snapshot, describe_node, node_status, parse_voter, tx_state
-from .stats import RETRY_AFTER_MAX, STATS_NODE_URL, Sample, StatsCache, StatsLimiter, parse_stats_payload
+from . import __version__
+from .stats import (
+    RETRY_AFTER_MAX,
+    STATS_MULTI_MAX,
+    STATS_MULTI_URL,
+    Sample,
+    StatsCache,
+    StatsLimiter,
+    parse_multi_payload,
+)
 
 log = logging.getLogger("smelite")
 
@@ -222,7 +231,10 @@ class Engine:
 
     async def start(self) -> None:
         timeout = aiohttp.ClientTimeout(total=20)
-        self.http = aiohttp.ClientSession(timeout=timeout)
+        self.http = aiohttp.ClientSession(
+            timeout=timeout,
+            headers={"User-Agent": f"SM-Elite/{__version__} (https://github.com/hardenedpenguin/sm-elite)"},
+        )
         if self.settings.demo:
             self.directory.rows.update(demo.DEMO_DIRECTORY)
         else:
@@ -475,18 +487,17 @@ class Engine:
             if not self.settings.stats_enabled:
                 await asyncio.sleep(2)
                 continue
-            nodes = self.stats.stale_first(self._favorite_nodes())
+            nodes = self._favorite_nodes()
             if not nodes:
                 await asyncio.sleep(2)
                 continue
-            node = nodes[0]
             try:
                 # Demo fetches never await, so the limiter is also what yields to the loop.
                 await self.stats_limit.wait()
-                activity = await self._fetch_stats(node)
-                await self.hub.publish_stats(activity.as_dict())
+                for activity in await self._fetch_stats_batch(nodes):
+                    await self.hub.publish_stats(activity.as_dict())
             except Exception:
-                log.exception("stats: update for %s failed; retrying in %.0f seconds", node, LOOP_RETRY)
+                log.exception("stats: favorites update failed; retrying in %.0f seconds", LOOP_RETRY)
                 await asyncio.sleep(LOOP_RETRY)
 
     def _favorite_nodes(self) -> list[str]:
@@ -523,28 +534,46 @@ class Engine:
             log.warning("stats: rate limited, backing off %.0f seconds (Retry-After %.80r)", clamped, raw)
         return clamped
 
-    async def _fetch_stats(self, node: str):
+    async def _fetch_stats_batch(self, nodes: list[str]):
         now = time.time()
         if self.settings.demo:
-            return self.stats.remember(demo.stats_for(node, now))
+            return [self.stats.remember(demo.stats_for(node, now)) for node in nodes]
         if self.http is None:
-            return self.stats.observe(Sample(node=node, error="stats client is not ready", at=now), now)
-        url = STATS_NODE_URL.format(node=node)
-        try:
-            async with self.http.get(url) as response:
-                if response.status == 429:
-                    await self.stats_limit.backoff(self._retry_after(response))
-                    return self.stats.observe(Sample(node=node, error="stats rate limit", at=now), now)
-                if response.status != 200:
-                    return self.stats.observe(Sample(node=node, error=f"stats HTTP {response.status}", at=now), now)
-                payload = await response.json(content_type=None)
-        except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
-            return self.stats.observe(Sample(node=node, error="stats unavailable", at=now), now)
-        try:
-            sample = parse_stats_payload(node, payload, now)
-        except (AttributeError, TypeError, ValueError):
-            sample = Sample(node=node, error="stats unparseable", at=now)
-        return self.stats.observe(sample, now)
+            return [self.stats.observe(Sample(node=node, error="stats client is not ready", at=now), now) for node in nodes]
+        found = []
+        for start in range(0, len(nodes), STATS_MULTI_MAX):
+            chunk = nodes[start:start + STATS_MULTI_MAX]
+            try:
+                async with self.http.post(STATS_MULTI_URL, json={"nodes": [int(node) for node in chunk]}) as response:
+                    if response.status == 429:
+                        await self.stats_limit.backoff(self._retry_after(response))
+                        found.extend(
+                            self.stats.observe(Sample(node=node, error="stats rate limit", at=now), now) for node in chunk
+                        )
+                        continue
+                    if response.status != 200:
+                        found.extend(
+                            self.stats.observe(Sample(node=node, error=f"stats HTTP {response.status}", at=now), now)
+                            for node in chunk
+                        )
+                        continue
+                    payload = await response.json(content_type=None)
+            except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
+                found.extend(
+                    self.stats.observe(Sample(node=node, error="stats unavailable", at=now), now) for node in chunk
+                )
+                continue
+            try:
+                samples = parse_multi_payload(chunk, payload, now)
+            except (AttributeError, TypeError, ValueError):
+                samples = [Sample(node=node, error="stats unparseable", at=now) for node in chunk]
+            found.extend(self.stats.observe(sample, now) for sample in samples)
+        return found
+
+    async def _fetch_stats(self, node: str):
+        """One-node helper kept for tests; live scans use the multi-nodes batch."""
+        found = await self._fetch_stats_batch([node])
+        return found[0]
 
     async def _directory_loop(self) -> None:
         while not self.stop.is_set():

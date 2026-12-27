@@ -5,7 +5,16 @@ from pathlib import Path
 
 from smelite.commands import CommandError, action_command, check_command
 from smelite.favorites import add_favorite, parse_favorites, remove_favorite, render_favorites, save_file, load_file
-from smelite.stats import STATS_MIN_GAP, Sample, StatsCache, StatsLimiter, fold_activity, _Memory
+from smelite.stats import (
+    STATS_POLL_MIN,
+    Sample,
+    StatsCache,
+    StatsLimiter,
+    activity_from_sample,
+    parse_multi_payload,
+    parse_stats_payload,
+    registered,
+)
 
 
 class CommandTests(unittest.TestCase):
@@ -170,31 +179,65 @@ class DirectorySearchTests(unittest.TestCase):
 
 
 class ActivityTests(unittest.TestCase):
-    def test_keyed_flag_and_txtime_delta(self):
-        sample = Sample(node="1", txtime=10, keyups=1, keyed=True, at=100)
-        memory, pct = fold_activity(None, sample, 100)
-        self.assertEqual(pct, 100)
-        quiet = Sample(node="1", txtime=10, keyups=1, keyed=False, at=110)
-        _, pct = fold_activity(memory, quiet, 110)
-        self.assertEqual(pct, 50)
-        busy = Sample(node="1", txtime=15, keyups=2, keyed=False, at=120)
-        _, pct = fold_activity(_Memory(10, 1, 110, 0), busy, 120)
-        self.assertEqual(pct, 25)
+    def test_registration_and_lastkeyup(self):
+        now = 1_800_000_000
+        self.assertTrue(registered(now - 30, now))
+        self.assertFalse(registered(now - 601, now))
+        self.assertFalse(registered(None, now))
+        sample = parse_stats_payload("2000", {
+            "stats": {
+                "data": {"apprptuptime": "1000", "totaltxtime": "200", "totalkeyups": "9", "keyed": False, "links": ["1", "2"]},
+                "lastkeyup": now - 40,
+            },
+            "node": {"regseconds": now - 20, "access_webtransceiver": "1"},
+        }, now)
+        self.assertTrue(sample.active)
+        self.assertTrue(sample.web)
+        self.assertEqual(sample.links, 2)
+        self.assertEqual(sample.last_keyup, now - 40)
+        activity = activity_from_sample(sample, now)
+        self.assertTrue(activity.keyed)
+        self.assertGreater(activity.tx_pct, 15)
+        quiet = activity_from_sample(Sample(node="1", active=True, last_keyup=now - 400, at=now), now)
+        self.assertFalse(quiet.keyed)
+        self.assertEqual(quiet.tx_pct, 0)
+        live = activity_from_sample(Sample(node="1", keyed=True, active=True, at=now), now)
+        self.assertEqual(live.tx_pct, 100)
         cache = StatsCache()
-        seen = cache.observe(Sample(node="9", txtime=100, keyups=4, uptime=1000, keyed=False, links=3, busy_pct=10, active=True, at=50), 50)
-        self.assertEqual(seen.tx_pct, 0)
-        seen = cache.observe(Sample(node="9", txtime=110, keyups=5, uptime=1010, keyed=False, links=3, busy_pct=11, active=True, web=True, at=60), 60)
-        self.assertGreater(seen.tx_pct, 0)
-        self.assertTrue(seen.web)
+        cache.observe(Sample(node="27339", txtime=100, keyups=4, active=True, at=now), now)
+        moved = cache.observe(Sample(node="27339", txtime=130, keyups=4, active=True, at=now + 20), now + 20)
+        self.assertTrue(moved.keyed)
+        self.assertEqual(moved.last_keyup, now + 20)
+        still = cache.observe(Sample(node="27339", txtime=130, keyups=4, active=True, at=now + 40), now + 40)
+        self.assertTrue(still.keyed)
+        quiet = cache.observe(Sample(node="27339", txtime=130, keyups=4, active=True, at=now + 220), now + 220)
+        self.assertFalse(quiet.keyed)
+
+    def test_multi_nodes_and_stale_order(self):
+        now = 1_800_000_100
+        samples = parse_multi_payload(["2000", "9"], {
+            "nodes": {
+                "2000": {
+                    "node": 2000, "webtransceiver": True,
+                    "stats": {"keyed": True, "link_count": 4, "lastkeyup": now - 5, "apprptuptime": "800", "totaltxtime": "80"},
+                },
+                "9": None,
+            },
+        }, now)
+        self.assertTrue(samples[0].keyed)
+        self.assertTrue(samples[0].active)
+        self.assertEqual(samples[0].links, 4)
+        self.assertEqual(samples[1].error, "node not found")
+        cache = StatsCache()
+        cache.observe(Sample(node="9", active=True, at=50), 50)
         cache.observe(Sample(node="1", error="gone", at=70), 70)
-        # 2 never sampled, 9 at 60, 1 at 70.
         self.assertEqual(cache.stale_first(["9", "1", "2"]), ["2", "9", "1"])
 
 
 class StatsLimiterTests(unittest.IsolatedAsyncioTestCase):
     async def test_spaces_starts_and_floors_gap(self):
         limiter = StatsLimiter(gap=0.5)
-        self.assertEqual(limiter.gap, STATS_MIN_GAP)
+        self.assertEqual(limiter.gap, STATS_POLL_MIN)
         tight = StatsLimiter(gap=0.01, per_minute=1000)
         tight.gap = 0.01
         started = []

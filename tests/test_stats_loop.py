@@ -9,11 +9,11 @@ from email.utils import format_datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-from smelite.config import STATS_MAX_GAP, Settings, load_settings
+from smelite.config import Settings, load_settings
 from unittest import mock
 
 from smelite.monitor import RETRY_AFTER_MAX, Engine
-from smelite.stats import STATS_MIN_GAP, Sample, StatsCache, StatsLimiter
+from smelite.stats import STATS_POLL_MAX, STATS_POLL_MIN, STATS_POLL_SECONDS, Sample, StatsCache, StatsLimiter
 
 FAVORITES = "".join(
     f'label[] = "Hub {node}"\ncmd[] = "rpt cmd %node% ilink 3 {node}"\n' for node in ("27339", "28404", "512511")
@@ -123,18 +123,18 @@ class StatsGapConfigTests(unittest.TestCase):
             return load_settings(path).stats_gap
 
     def test_default_keeps_a_margin(self):
-        self.assertEqual(self.load(None), 2.2)
-        self.assertEqual(Settings().stats_gap, 2.2)
+        self.assertEqual(self.load(None), STATS_POLL_SECONDS)
+        self.assertEqual(Settings().stats_gap, STATS_POLL_SECONDS)
 
     def test_gap_is_clamped(self):
-        self.assertEqual(self.load("0.5"), STATS_MIN_GAP)
-        self.assertEqual(self.load("5"), 5.0)
-        self.assertEqual(self.load("100000"), STATS_MAX_GAP)
+        self.assertEqual(self.load("0.5"), STATS_POLL_MIN)
+        self.assertEqual(self.load("25"), 25.0)
+        self.assertEqual(self.load("100000"), STATS_POLL_MAX)
 
     def test_gap_ceiling_and_in_range(self):
-        self.assertEqual(self.load("1e12"), STATS_MAX_GAP)
-        self.assertEqual(self.load("1.0"), STATS_MIN_GAP)
-        self.assertEqual(self.load("7.5"), 7.5)
+        self.assertEqual(self.load("1e12"), STATS_POLL_MAX)
+        self.assertEqual(self.load("1.0"), STATS_POLL_MIN)
+        self.assertEqual(self.load("15"), 15.0)
 
     def test_non_finite_gap_falls_back_to_default(self):
         for value in ("inf", "Infinity", "-inf", "nan"):
@@ -149,12 +149,12 @@ class StatsGapConfigTests(unittest.TestCase):
 class StatsLimiterGapTests(unittest.TestCase):
     def test_non_finite_gap_becomes_the_floor(self):
         for bad in (float("nan"), float("inf"), float("-inf")):
-            self.assertEqual(StatsLimiter(gap=bad).gap, STATS_MIN_GAP, bad)
+            self.assertEqual(StatsLimiter(gap=bad).gap, STATS_POLL_SECONDS, bad)
 
     def test_gap_is_clamped(self):
-        self.assertEqual(StatsLimiter(gap=0.1).gap, STATS_MIN_GAP)
-        self.assertEqual(StatsLimiter(gap=1e12).gap, STATS_MAX_GAP)
-        self.assertEqual(StatsLimiter(gap=5.0).gap, 5.0)
+        self.assertEqual(StatsLimiter(gap=0.1).gap, STATS_POLL_MIN)
+        self.assertEqual(StatsLimiter(gap=1e12).gap, STATS_POLL_MAX)
+        self.assertEqual(StatsLimiter(gap=25.0).gap, 25.0)
 
 
 if __name__ == "__main__":

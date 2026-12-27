@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .stats import STATS_MAX_GAP, STATS_MIN_GAP
+from .stats import STATS_POLL_MAX, STATS_POLL_MIN, STATS_POLL_SECONDS
 
 log = logging.getLogger("smelite")
 
@@ -77,7 +77,7 @@ class Settings:
     overrides: dict[str, str] = field(default_factory=dict)
     db_refresh_minutes: int = 15
     stats_enabled: bool = True
-    stats_gap: float = 2.2
+    stats_gap: float = STATS_POLL_SECONDS
     history_enabled: bool = True
     history_days: int = 30
     action_days: int = 90
@@ -271,12 +271,12 @@ def load_settings(path: Path) -> Settings:
 
     stats = parser["stats"] if parser.has_section("stats") else {}
     settings.stats_enabled = stats.get("enabled", "yes").strip().lower() not in {"no", "false", "0"}
-    # ASL allows 30 per-node stats requests per minute per IP; never go faster.
+    # Multi-nodes is 3600 requests an hour per IP; poll the whole favorites list this often.
     gap = float(stats.get("min_gap_seconds", settings.stats_gap))
     if not math.isfinite(gap):
         log.warning("[stats] min_gap_seconds %r is not finite; using the default %.1f s", stats.get("min_gap_seconds"), settings.stats_gap)
     else:
-        settings.stats_gap = min(max(STATS_MIN_GAP, gap), STATS_MAX_GAP)
+        settings.stats_gap = min(max(STATS_POLL_MIN, gap), STATS_POLL_MAX)
 
     history = parser["history"] if parser.has_section("history") else {}
     settings.history_enabled = history.get("enabled", "yes").strip().lower() not in {"no", "false", "0"}

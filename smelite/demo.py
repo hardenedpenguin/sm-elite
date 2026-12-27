@@ -125,11 +125,11 @@ def voter(node: str, now: float | None = None) -> dict[str, Any]:
 def stats_for(node: str, now: float | None = None) -> Activity:
     now = time.time() if now is None else now
     table = {
-        "27339": Activity("27339", tx_pct=72 if int(now) % 24 < 12 else 18, busy_pct=14, links=42, active=True, web=True, keyed=int(now) % 24 < 12, updated=now),
-        "28404": Activity("28404", tx_pct=8, busy_pct=6, links=9, active=True, web=False, keyed=False, updated=now),
-        "512511": Activity("512511", tx_pct=0, busy_pct=3, links=4, active=True, web=False, keyed=False, updated=now),
+        "27339": Activity("27339", tx_pct=72 if int(now) % 24 < 12 else 18, busy_pct=14, links=42, active=True, web=True, keyed=int(now) % 24 < 12, last_keyup=now - (8 if int(now) % 24 < 12 else 90), updated=now),
+        "28404": Activity("28404", tx_pct=8, busy_pct=6, links=9, active=True, web=False, keyed=False, last_keyup=now - 140, updated=now),
+        "512511": Activity("512511", tx_pct=0, busy_pct=3, links=4, active=True, web=False, keyed=False, last_keyup=now - 900, updated=now),
         "42235": Activity("42235", tx_pct=0, busy_pct=None, links=0, active=False, web=False, keyed=False, updated=now),
-        "1998": Activity("1998", tx_pct=20, busy_pct=4, links=3, active=True, web=False, keyed=False, updated=now),
+        "1998": Activity("1998", tx_pct=20, busy_pct=4, links=3, active=True, web=False, keyed=False, last_keyup=now - 45, updated=now),
         "1999": Activity("1999", tx_pct=0, busy_pct=1, links=0, active=True, web=False, keyed=False, updated=now),
     }
     return table.get(node, Activity(node, active=False, error="no demo stats", updated=now))

@@ -18,7 +18,7 @@ One AllStar dashboard that keeps the part of each existing monitor that is actua
 | From | What SM-Elite keeps |
 | --- | --- |
 | Allmon3 | One process owns AMI and pushes full JSON snapshots. Monitoring is open, control requires a login. Transmit state is local, network, telemetry, playback, or idle. Voters are data, not HTML. |
-| AllScan | Favorites use the Supermon `label[]` / `cmd[]` file. Activity (transmit percent, Rx%, link count) comes from the AllStar stats service, paced once on the server, without connecting to those nodes. |
+| AllScan | Favorites use the Supermon `label[]` / `cmd[]` file. Online state, last key time, and link count come from the AllStarLink stats API, one multi-node request for the whole list, without connecting to those nodes. |
 | supermon-ng | Connect, monitor, local monitor, disconnect, permanent links, DTMF, and command templates on one bar. The node status block (CPU, weather, SkywarnPlus alerts, disk) is shown as the node reports it. One websocket carries every node. |
 
 Everything is original code, apart from the node status updater, which comes from supermon-ng (see [Node status block](docs/node-status.md)). The pieces that age badly stay out: per-button PHP permission files, HTML built inside the poller, a websocket port per node, one AMI session per browser, and shell commands as the control path.
