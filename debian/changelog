@@ -8,6 +8,8 @@ sm-elite (0.2.29) unstable; urgency=medium
   * More commands covers linking, incoming connections, autopatch,
     telemetry, and status dumps. Node cards can show a Listen Live link.
     Alerts can watch a list of nodes and warn if one drops offline.
+  * Connection log and Asterisk log are read through the root helper when
+    the dashboard account cannot open those files.
 
  -- Jory A. Pratt <geekypenguin@gmail.com>  Sun, 27 Dec 2026 13:20:00 -0600
 

@@ -15,5 +15,6 @@ The dashboard runs as an ordinary account. Anything that needs root goes through
 - saves and deletes announcements in the Asterisk sounds folder
 - restarts the DVSwitch bridge services and SM-Elite itself, and starts the node status updater, and no other services
 - schedules reboot and power off five seconds out, so the page can answer first
+- reads the Asterisk messages log and connection log when the dashboard account cannot open those files itself
 
 The helper's folders are fixed: `/etc/asterisk`, `/etc/sm-elite`, and `/usr/local/share/asterisk/sounds`. If `[admin] config_dir`, `[sounds] directory`, or SM-Elite's own config folder point anywhere else, the Admin page says so, and saving files, restoring config from a settings backup, and saving or deleting announcements are refused. The packaged unit sets `ProtectHome=yes`, so a sounds library under `/home/...` is not visible for listing or playback—keep `[sounds] directory` outside home. If ASL is installed after SM-Elite first started without `/etc/asterisk`, restart the dashboard (`sudo systemctl restart sm-elite`) so that path is remounted writable.

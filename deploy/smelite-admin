@@ -15,6 +15,7 @@ only this path in sudoers. It accepts a fixed set of actions and file names.
     smelite-admin node-status           (run sm-elite-node-status.service now)
     smelite-admin config-write <name>   (a file for /etc/sm-elite from a settings backup, on stdin)
     smelite-admin restart-dashboard     (restart sm-elite.service in 3 seconds)
+    smelite-admin tail-log <connect|messages> <lines>
 """
 
 import contextlib
@@ -53,6 +54,10 @@ SOUND_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 MAX_SOUND_BYTES = 8000 * 600
 STAMP = re.compile(r"\d{8}-\d{6}(\.\d{3})?")
 BRIDGE_UNIT = re.compile(r"(mmdvm|analog)_bridge\d*\.service")
+LOG_FILES = {
+    "connect": Path("/var/log/asterisk/connectlog"),
+    "messages": Path("/var/log/asterisk/messages.log"),
+}
 
 
 def fail(message: str, code: int = 1) -> None:
@@ -277,6 +282,34 @@ def node_status() -> None:
     print("node status update started")
 
 
+def tail_log(which: str, lines: str) -> None:
+    path = LOG_FILES.get(which)
+    if path is None:
+        fail("unknown log")
+    try:
+        count = int(lines)
+    except ValueError:
+        fail("lines must be a number")
+    count = max(1, min(count, 2000))
+    if path.is_symlink() or not path.is_file():
+        fail(f"missing {path}", 3)
+    with path.open("rb") as handle:
+        handle.seek(0, 2)
+        end = handle.tell()
+        block = 64 * 1024
+        chunks: list[bytes] = []
+        newlines = 0
+        while end > 0 and newlines <= count:
+            start = max(0, end - block)
+            handle.seek(start)
+            chunk = handle.read(end - start)
+            chunks.append(chunk)
+            newlines += chunk.count(b"\n")
+            end = start
+    text = b"".join(reversed(chunks)).decode("utf-8", errors="replace")
+    print("\n".join(text.splitlines()[-count:]))
+
+
 def restart_dashboard() -> None:
     subprocess.run(
         ["/usr/bin/systemd-run", "--on-active=3s", "--unit", "smelite-restart", "--collect",
@@ -323,11 +356,13 @@ def main(argv: list[str]) -> None:
         sound_save(argv[1])
     elif len(argv) == 2 and argv[0] == "sound-delete":
         sound_delete(argv[1])
+    elif len(argv) == 3 and argv[0] == "tail-log":
+        tail_log(argv[1], argv[2])
     else:
         fail("usage: smelite-admin check | write <name> <sha256> | reboot | poweroff"
              " | backups <name> | backup-show <name> <stamp> | restore <name> <stamp> <sha256>"
              " | sound-save <name> | sound-delete <name> | bridge-restart | node-status"
-             " | config-write <name> | restart-dashboard", 2)
+             " | config-write <name> | restart-dashboard | tail-log <connect|messages> <lines>", 2)
 
 
 if __name__ == "__main__":

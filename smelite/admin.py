@@ -329,3 +329,20 @@ class AdminTools:
             return tail_lines(self.log_file, lines)
         except OSError as exc:
             raise AdminError(f"cannot read {self.log_file}: {exc.strerror}") from exc
+
+    async def read_log(self, which: str, path: Path, lines: int) -> str:
+        """Read an Asterisk log the service account often cannot open itself."""
+        lines = max(1, min(lines, 2000))
+        try:
+            return tail_lines(path, lines)
+        except FileNotFoundError:
+            raise
+        except OSError:
+            if self.demo or not self.enabled:
+                raise
+            try:
+                return await self.run_helper(["tail-log", which, str(lines)])
+            except AdminError as exc:
+                if str(exc).startswith("missing "):
+                    raise FileNotFoundError(path) from exc
+                raise

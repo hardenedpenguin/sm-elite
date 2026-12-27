@@ -1313,7 +1313,7 @@ async def connectlog(request: web.Request) -> web.Response:
     except ValueError as exc:
         raise ValueError("lines must be a number") from exc
     try:
-        text = tail_lines(path, max(1, min(lines, 2000)))
+        text = await engine.admin.read_log("connect", path, lines)
     except FileNotFoundError:
         return web.json_response({
             "file": str(path),
@@ -1323,8 +1323,9 @@ async def connectlog(request: web.Request) -> web.Response:
                 "connectlog => notice,warning,error"
             ),
         })
-    except OSError as exc:
-        return web.json_response({"error": f"cannot read {path}: {exc.strerror}"}, status=404)
+    except (OSError, AdminError) as exc:
+        detail = getattr(exc, "strerror", None) or str(exc)
+        return web.json_response({"error": f"cannot read {path}: {detail}"}, status=404)
     return web.json_response({"file": str(path), "text": text})
 
 
@@ -1335,7 +1336,14 @@ async def admin_log(request: web.Request) -> web.Response:
         lines = int(request.query.get("lines", "300"))
     except ValueError as exc:
         raise ValueError("lines must be a number") from exc
-    return web.json_response({"file": str(engine.admin.log_file), "text": engine.admin.tail_log(lines)})
+    try:
+        text = await engine.admin.read_log("messages", engine.admin.log_file, lines)
+    except FileNotFoundError:
+        return web.json_response({"error": f"cannot read {engine.admin.log_file}: no such file"}, status=404)
+    except (OSError, AdminError) as exc:
+        detail = getattr(exc, "strerror", None) or str(exc)
+        return web.json_response({"error": f"cannot read {engine.admin.log_file}: {detail}"}, status=404)
+    return web.json_response({"file": str(engine.admin.log_file), "text": text})
 
 
 async def admin_action(request: web.Request) -> web.Response:
