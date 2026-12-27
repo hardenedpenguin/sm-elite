@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 from aiohttp import BodyPartReader, WSCloseCode, WSMsgType, web
 
 from . import __version__, backup, themes
-from .admin import ASTERISK_ACTIONS, POWER_ACTIONS, AdminError
+from .admin import ASTERISK_ACTIONS, POWER_ACTIONS, AdminError, tail_lines
 from .ami import AmiError
 from .astdb import search_directory
 from .auth import setup_code, setup_code_matches
@@ -101,6 +101,7 @@ def create_app(engine: Engine) -> web.Application:
     app.router.add_get("/api/admin/file", admin_file_get)
     app.router.add_post("/api/admin/file", admin_file_save)
     app.router.add_get("/api/admin/log", admin_log)
+    app.router.add_get("/api/connectlog", connectlog)
     app.router.add_get("/api/admin/backups", admin_backups)
     app.router.add_get("/api/admin/backup", admin_backup_compare)
     app.router.add_post("/api/admin/restore", admin_restore)
@@ -1290,6 +1291,40 @@ async def admin_restore(request: web.Request) -> web.Response:
         "backups": await engine.admin.backups(name),
         "applied": await _apply_file(engine, name),
     })
+
+
+DEMO_CONNECTLOG = """\
+2026-12-27 11:58:02 1998 27339 CONNECT
+2026-12-27 12:01:14 1998 28404 CONNECT
+2026-12-27 12:04:40 1998 3000001 CONNECT
+"""
+
+
+async def connectlog(request: web.Request) -> web.Response:
+    if _require(request, "operator") is None:
+        return web.json_response({"error": "operator required"}, status=401)
+    engine: Engine = request.app["engine"]
+    if engine.settings.demo:
+        return web.json_response({"file": "demo", "text": DEMO_CONNECTLOG})
+    path = engine.settings.connect_log
+    try:
+        lines = int(request.query.get("lines", "300"))
+    except ValueError as exc:
+        raise ValueError("lines must be a number") from exc
+    try:
+        text = tail_lines(path, max(1, min(lines, 2000)))
+    except FileNotFoundError:
+        return web.json_response({
+            "file": str(path),
+            "text": (
+                f"No connection log at {path}.\n"
+                "Add this line under [logfiles] in /etc/asterisk/logger.conf, then reload Asterisk logging:\n"
+                "connectlog => notice,warning,error"
+            ),
+        })
+    except OSError as exc:
+        return web.json_response({"error": f"cannot read {path}: {exc.strerror}"}, status=404)
+    return web.json_response({"file": str(path), "text": text})
 
 
 async def admin_log(request: web.Request) -> web.Response:

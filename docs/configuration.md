@@ -12,7 +12,7 @@
 | `[database]` | `url`, `file`, `private` (your own node names, see [Private node names](node-names.md)), `refresh_minutes` for the AllStar node directory |
 | `[stats]` | `enabled`, `min_gap_seconds` between favorites scans (default 20, floor 10, max 300, non-finite falls back to the default). One scan posts the whole list to AllStarLink `POST /v1/stats/multi-nodes` (3,600 requests/hour/IP, at most 500 nodes). Online means the node still has a current stats post (the multi-nodes reply has no registration time). The Keyed column is the last key event the stats server received. Many nodes still leave that empty, so a rise in the node's transmit time or key-up count between scans also counts. A heat mark means keyed now or active in the last 3 minutes. The Busy column is transmit time divided by uptime. A favorite whose name, call, or location contains "parrot" keeps its keyed time and is left out of that heat mark |
 | `[history]` | `enabled`, `keep_days` for last heard, `action_days` for the [action log](action-log.md) (default 90) |
-| `[admin]` | `enabled`, `config_dir` (`/etc/asterisk`), `log_file`, `helper` |
+| `[admin]` | `enabled`, `config_dir` (`/etc/asterisk`), `log_file`, `connect_log` (default `/var/log/asterisk/connectlog`; Asterisk writes this when `logger.conf` has a `connectlog` channel), `helper` |
 | `[sounds]` | `directory`, `engine` (`auto`, `asl-tts`, or `piper`; default `auto`), `voices` (Piper `.onnx` models; default from asl3-tts.conf `voice_dir`, else `/var/lib/piper-tts`), `asl_tts`, `piper`, `sox`, `max_chars` (see [Announce](announce.md)) |
 | `[system]` | `services` to show on the System page |
 | `[dvswitch]` | `file` with the DVSwitch bridges and talkgroups (default `dvswitch.ini`, see [DVSwitch](dvswitch.md)) |

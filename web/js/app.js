@@ -508,7 +508,13 @@ function renderSnapshot(snap) {
   renderStatus(card.querySelector(".status"), snap.status || {});
   const body = card.querySelector("tbody");
   const seen = new Set();
-  for (const conn of snap.conns || []) {
+  const allConns = snap.conns || [];
+  let shownConns = allConns;
+  if (display.hideNever) {
+    shownConns = shownConns.filter((conn) => conn.ptt || Number(conn.since_key) >= 0 || Number(conn.since_unkey) >= 0);
+  }
+  if (display.connCap > 0) shownConns = shownConns.slice(0, display.connCap);
+  for (const conn of shownConns) {
     seen.add(String(conn.node));
     let row = body.querySelector(`tr[data-node="${nodeAttr(conn.node)}"]`);
     if (!row) {
@@ -552,11 +558,22 @@ function renderSnapshot(snap) {
       row.className = "empty-row";
       const cell = document.createElement("td");
       cell.colSpan = 7;
-      cell.textContent = "No connections · repeat only";
+      cell.textContent = allConns.length ? "No connections match the display filter" : "No connections · repeat only";
       row.append(cell);
       body.append(row);
     }
+  } else {
+    const empty = body.querySelector(".empty-row");
+    if (empty) empty.remove();
   }
+  let note = card.querySelector(".conn-count");
+  if (!note) {
+    note = document.createElement("p");
+    note.className = "conn-count muted small";
+    card.querySelector("table").after(note);
+  }
+  note.hidden = shownConns.length === allConns.length;
+  note.textContent = `${shownConns.length} shown of ${allConns.length}`;
   drawMap(card.querySelector(".map"), snap);
   paintFavoriteLinks();
   paintTransmit();
@@ -1580,12 +1597,15 @@ const DISPLAY_PARTS = [
 const HEARD_ROWS = [5, 10, 25, 50];
 const FORECAST_DAYS = [0, 5, 7];
 const FORECAST_PROVIDERS = ["open-meteo", "nws"];
+const CONN_CAPS = [0, 5, 10, 20, 50];
 const display = {
   hidden: new Set(),
   heardRows: 5,
   tempUnit: "F",
   forecastDays: 5,
   forecastProvider: "open-meteo",
+  hideNever: false,
+  connCap: 0,
 };
 const forecastState = { days: [], location: "", unit: "F" };
 
@@ -1597,6 +1617,8 @@ function loadDisplay() {
     if (saved.tempUnit === "C" || saved.tempUnit === "F") display.tempUnit = saved.tempUnit;
     if (FORECAST_DAYS.includes(saved.forecastDays)) display.forecastDays = saved.forecastDays;
     if (FORECAST_PROVIDERS.includes(saved.forecastProvider)) display.forecastProvider = saved.forecastProvider;
+    display.hideNever = Boolean(saved.hideNever);
+    if (CONN_CAPS.includes(saved.connCap)) display.connCap = saved.connCap;
   } catch {
     localStorage.removeItem(DISPLAY_KEY);
   }
@@ -1610,11 +1632,14 @@ function saveDisplay() {
     tempUnit: display.tempUnit,
     forecastDays: display.forecastDays,
     forecastProvider: display.forecastProvider,
+    hideNever: display.hideNever,
+    connCap: display.connCap,
   }));
   applyDisplay();
   renderHeard();
   refreshHealth();
   layoutForecast();
+  for (const snap of state.nodes.values()) renderSnapshot(snap);
 }
 
 function applyDisplay() {
@@ -1657,6 +1682,8 @@ function openDisplay() {
   $("display-temp-unit").value = display.tempUnit;
   $("display-forecast-days").value = String(display.forecastDays);
   $("display-forecast-provider").value = display.forecastProvider;
+  $("display-hide-never").checked = display.hideNever;
+  $("display-conn-cap").value = String(display.connCap);
   $("display-dialog").showModal();
 }
 
@@ -1683,10 +1710,21 @@ function wireDisplay() {
     saveDisplay();
     refreshForecast();
   });
+  $("display-hide-never").addEventListener("change", (event) => {
+    display.hideNever = event.target.checked;
+    saveDisplay();
+  });
+  $("display-conn-cap").addEventListener("change", (event) => {
+    const value = Number(event.target.value);
+    display.connCap = CONN_CAPS.includes(value) ? value : 0;
+    saveDisplay();
+  });
   $("display-reset").addEventListener("click", () => {
     display.hidden.clear();
     display.forecastDays = 5;
     display.forecastProvider = "open-meteo";
+    display.hideNever = false;
+    display.connCap = 0;
     saveDisplay();
     refreshForecast();
     openDisplay();
@@ -3111,6 +3149,19 @@ function renderActions() {
   $("actions-table").replaceChildren(table);
 }
 
+async function loadConnectLog() {
+  try {
+    const data = await api("/api/connectlog?lines=300");
+    $("connectlog-file").textContent = data.file === "demo"
+      ? "Demo connection log. On a node this is Asterisk's own connectlog."
+      : `Last lines of ${data.file}`;
+    $("connectlog-text").textContent = data.text || "(empty)";
+  } catch (error) {
+    $("connectlog-file").textContent = "";
+    $("connectlog-text").textContent = error.message;
+  }
+}
+
 function systemTab(name) {
   system_state.tab = name;
   for (const button of document.querySelectorAll("#system-dialog [data-systab]")) {
@@ -3121,6 +3172,7 @@ function systemTab(name) {
   }
   if (name === "database") loadDatabase();
   if (name === "actions") loadActions();
+  if (name === "connectlog") loadConnectLog();
 }
 
 function openSystem() {
@@ -3137,6 +3189,7 @@ function wireSystem() {
   $("system-refresh").addEventListener("click", () => {
     if (system_state.tab === "database") loadDatabase();
     else if (system_state.tab === "actions") loadActions();
+    else if (system_state.tab === "connectlog") loadConnectLog();
     else loadSystem();
   });
   $("actions-filter").addEventListener("input", renderActions);

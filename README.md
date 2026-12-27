@@ -36,7 +36,8 @@ Everything is original code, apart from the node status updater, which comes fro
 - **Live node cards** with every connected link, direction, mode, and transmit state, plus the Supermon-style [status block](docs/node-status.md).
 - **Control bar**: connect, monitor, local monitor, disconnect, disconnect all, DTMF, and command templates from `commands.ini`. It shows only for operators and admins, and only lists the nodes their account may control. Click a connected node on a card to select that card's local node and put the peer in Target; double-click disconnects it.
 - **Last heard**: who keyed up, on which node, and for how long, kept for 30 days. The panel shows the latest 5 by default.
-- **Display**: each browser picks which panels, node-card lines, and connection columns it shows, plus how many last heard rows. Handy for a kiosk screen that only needs the node cards.
+- **Display**: each browser picks which panels, node-card lines, and connection columns it shows, plus how many last heard rows. On a busy hub it can hide connections that have never talked and cap how many rows are shown, with “N shown of M”. Handy for a kiosk screen that only needs the node cards.
+- **Connection log**: operators open System → Connection log to read Asterisk's own connect log, including links made from the radio or another program.
 - **[Themes](docs/themes.md)**: dark, light, blue, green, seafoam, and neon purple, plus custom themes you build, share as a file, or set as the site default.
 - **Find a node**: after login, search the AllStar node directory by callsign, city, hub name, or number, with your own [private node names](docs/node-names.md) mixed in. Theme, Display, Touch, and Alerts live under **Settings**; account tools under your name.
 - **Favorites grid**: Settings → Favorites grid shows the same favorites as large buttons. A hot button is keyed or was active in the last 3 minutes. One tap connects, using a permanent link when the file says so.

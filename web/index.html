@@ -406,6 +406,16 @@
         <option value="0">Off</option>
       </select>
     </label>
+    <label class="check"><input type="checkbox" id="display-hide-never"> Hide connections that have never talked</label>
+    <label class="inline">Connections shown
+      <select id="display-conn-cap">
+        <option value="0">All</option>
+        <option value="5">5</option>
+        <option value="10">10</option>
+        <option value="20">20</option>
+        <option value="50">50</option>
+      </select>
+    </label>
     <label class="inline">Forecast source
       <select id="display-forecast-provider">
         <option value="open-meteo">Open-Meteo</option>
@@ -450,6 +460,7 @@
       <button type="button" data-systab="server" class="on">Server</button>
       <button type="button" data-systab="database" id="system-db-tab">AllStar database</button>
       <button type="button" data-systab="actions" id="system-actions-tab">Action log</button>
+      <button type="button" data-systab="connectlog" id="system-connectlog-tab">Connection log</button>
       <button type="button" id="system-refresh" class="ghost">Refresh</button>
     </nav>
     <section data-syspanel="server">
@@ -472,6 +483,10 @@
       <div class="file-bar">
         <button type="button" id="actions-older" class="ghost" hidden>Load older</button>
       </div>
+    </section>
+    <section data-syspanel="connectlog" hidden>
+      <p id="connectlog-file" class="hint"></p>
+      <pre id="connectlog-text" class="log"></pre>
     </section>
     <p id="system-status" class="hint"></p>
     <div class="dialog-actions">
