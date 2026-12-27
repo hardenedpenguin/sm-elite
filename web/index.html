@@ -337,6 +337,25 @@
     </div>
   </dialog>
 
+  <dialog id="fav-files-dialog">
+    <form id="fav-files-form">
+      <h2>Favorites files</h2>
+      <p class="hint">Download the list on screen, upload a Supermon favorites file, or copy and rename one. Names must look like favorites.ini or favorites-club.ini.</p>
+      <div class="dialog-actions">
+        <button type="button" id="fav-download">Download</button>
+      </div>
+      <label>Upload <input id="fav-upload" type="file" accept=".ini,text/plain"></label>
+      <label>Copy to <input id="fav-copy-name" placeholder="favorites-club.ini"></label>
+      <label>Rename to <input id="fav-rename-name" placeholder="favorites-nets.ini"></label>
+      <p id="fav-files-error" class="form-error"></p>
+      <div class="dialog-actions">
+        <button type="button" id="fav-files-close" class="ghost">Close</button>
+        <button type="button" id="fav-copy">Copy</button>
+        <button type="button" id="fav-rename">Rename</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="fav-edit-dialog">
     <form id="fav-edit-form">
       <h2>Edit favorite</h2>

@@ -127,6 +127,42 @@ def save_file(directory: Path, name: str, items: list[Favorite]) -> None:
     path.write_text(render_favorites(items), encoding="utf-8")
 
 
+def file_path(directory: Path, name: str) -> Path:
+    path = directory / safe_filename(name)
+    if not path.is_file():
+        raise FileNotFoundError(name)
+    return path
+
+
+def copy_file(directory: Path, source: str, dest: str) -> None:
+    src = file_path(directory, source)
+    target_name = safe_filename(dest)
+    target = directory / target_name
+    if target.exists():
+        raise ValueError("that favorites file already exists")
+    target.write_text(src.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
+
+
+def rename_file(directory: Path, source: str, dest: str) -> None:
+    src = file_path(directory, source)
+    target_name = safe_filename(dest)
+    if target_name == src.name:
+        return
+    target = directory / target_name
+    if target.exists():
+        raise ValueError("that favorites file already exists")
+    src.rename(target)
+
+
+def write_upload(directory: Path, name: str, text: str) -> None:
+    if len(text) > 256_000:
+        raise ValueError("favorites file is too large")
+    # Parse once so a bad upload cannot replace a working list with junk that will not load.
+    parse_favorites(text)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / safe_filename(name)).write_text(text, encoding="utf-8")
+
+
 def add_favorite(items: list[Favorite], node: str, label: str, section: str = GENERAL) -> list[Favorite]:
     """Add ``node`` to ``[general]`` (every local node) or to one local node's own section."""
     if not re.fullmatch(r"\d{1,8}", node):

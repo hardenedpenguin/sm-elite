@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from smelite.commands import CommandError, action_command, check_command
-from smelite.favorites import add_favorite, edit_favorite, move_favorite, parse_favorites, remove_favorite, render_favorites, save_file, load_file
+from smelite.favorites import add_favorite, copy_file, edit_favorite, move_favorite, parse_favorites, remove_favorite, rename_file, render_favorites, save_file, load_file
 from smelite.stats import (
     STATS_POLL_MIN,
     Sample,
@@ -61,6 +61,11 @@ class FavoriteTests(unittest.TestCase):
             self.assertEqual(loaded[2].label, "San Diego")
             with self.assertRaises(ValueError):
                 load_file(directory, "../secrets.ini")
+            copy_file(directory, "favorites.ini", "favorites-club.ini")
+            rename_file(directory, "favorites-club.ini", "favorites-nets.ini")
+            self.assertEqual(load_file(directory, "favorites-nets.ini")[0].node, "27339")
+            with self.assertRaises(ValueError):
+                copy_file(directory, "favorites.ini", "favorites-nets.ini")
         removed = remove_favorite(items, "27339")
         self.assertEqual([item.node for item in removed if item.node], ["28404"])
         renamed = edit_favorite(items, "28404", "  San Diego hub ")

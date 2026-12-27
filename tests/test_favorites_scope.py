@@ -10,6 +10,10 @@ from smelite.auth import User
 from smelite.favorites import load_file
 from smelite.server import favorites_add, favorites_delete, favorites_edit, favorites_get
 
+
+async def _done():
+    return None
+
 SEED = """[general]
 label[] = "East Coast"
 cmd[] = "rpt cmd %node% ilink 3 27339"
@@ -49,6 +53,8 @@ class FavoriteScopeTests(AioHTTPTestCase):
             favorite_file="favorites.ini",
             directory=SimpleNamespace(rows={}),
             hub=SimpleNamespace(activities={}),
+            _echolink={},
+            ensure_echolink=lambda nodes: _done(),
             record=lambda user, action, **fields: self.recorded.append((action, fields.get("target"), fields.get("detail"))),
         )
         self.user = User("op", "operator", None)

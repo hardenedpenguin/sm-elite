@@ -430,6 +430,43 @@ class Engine:
         snapshot["tx"] = tx_state(snapshot)
         return snapshot
 
+    async def ensure_echolink(self, nodes: list[str]) -> None:
+        """Look up EchoLink names for favorites that are not connected right now."""
+        if self.settings.demo:
+            return
+        cfg = next((item for item in self.settings.nodes if item.host), None)
+        if cfg is None:
+            return
+        now = time.time()
+        needed = []
+        for node in nodes:
+            if not re.fullmatch(r"3\d{6}", node or ""):
+                continue
+            if node in self.directory.rows or node in self.settings.overrides:
+                continue
+            cached = self._echolink.get(node)
+            if cached and now - cached[1] < 300:
+                continue
+            needed.append(node)
+        for node in needed[:8]:
+            el_id = node[-6:].lstrip("0") or "0"
+
+            async def lookup(client, el_id=el_id):
+                return await client.command(f"echolink dbget nodename {el_id}")
+
+            try:
+                raw = await self.pool.call(cfg.ami(), lookup)
+            except AmiError:
+                return
+            name = "EchoLink"
+            for row in raw.splitlines():
+                if "|" in row:
+                    parts = row.split("|")
+                    if len(parts) > 1 and parts[1].strip():
+                        name = parts[1].strip() + " · EchoLink"
+                        break
+            self._echolink[node] = (name, now)
+
     async def _remember_echolink(self, cfg, xstat: str) -> None:
         now = time.time()
         needed = []

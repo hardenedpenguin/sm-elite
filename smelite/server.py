@@ -22,7 +22,21 @@ from .astdb import search_directory
 from .auth import setup_code, setup_code_matches
 from .commands import NODE_RE, CommandError, action_command, check_command
 from .config import node_order
-from .favorites import GENERAL, Favorite, add_favorite, edit_favorite, list_files, load_file, move_favorite, remove_favorite, save_file
+from .favorites import (
+    GENERAL,
+    Favorite,
+    add_favorite,
+    copy_file,
+    edit_favorite,
+    file_path,
+    list_files,
+    load_file,
+    move_favorite,
+    remove_favorite,
+    rename_file,
+    save_file,
+    write_upload,
+)
 from .monitor import Engine
 from .schedule import ACTIONS as SCHEDULE_ACTIONS, Job, validate
 from . import forecast, sysinfo
@@ -70,8 +84,12 @@ def create_app(engine: Engine) -> web.Application:
     app.router.add_post("/api/site/disconnect-first", site_disconnect_first_set)
     app.router.add_get("/api/actions", actions_list)
     app.router.add_get("/api/favorites", favorites_get)
+    app.router.add_get("/api/favorites/download", favorites_download)
     app.router.add_post("/api/favorites", favorites_add)
     app.router.add_post("/api/favorites/edit", favorites_edit)
+    app.router.add_post("/api/favorites/upload", favorites_upload)
+    app.router.add_post("/api/favorites/copy", favorites_copy)
+    app.router.add_post("/api/favorites/rename", favorites_rename)
     app.router.add_delete("/api/favorites", favorites_delete)
     app.router.add_post("/api/favorites/watch", favorites_watch)
     app.router.add_get("/api/heard", heard)
@@ -623,8 +641,20 @@ async def users_delete(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+def _favorite_row(engine: Engine, node: str) -> dict:
+    rows = dict(engine.directory.rows)
+    if getattr(engine.settings, "demo", False):
+        from . import demo
+        rows = {**demo.DEMO_DIRECTORY, **rows}
+    row = dict(rows.get(node) or {})
+    if not row.get("call") and node in engine._echolink:
+        name = engine._echolink[node][0]
+        row = {"call": name.replace(" · EchoLink", ""), "desc": "EchoLink", "location": row.get("location", "")}
+    return row
+
+
 def _favorite_view(engine: Engine, item: Favorite) -> dict:
-    row = engine.directory.rows.get(item.node or "", {})
+    row = _favorite_row(engine, item.node or "")
     return {
         "label": item.label,
         "node": item.node,
@@ -647,8 +677,10 @@ async def favorites_get(request: web.Request) -> web.Response:
         return web.json_response({"error": "favorites file was not found"}, status=404)
     except ValueError as exc:
         return web.json_response({"error": str(exc)}, status=400)
+    await engine.ensure_echolink([item.node for item in items if item.node])
     return web.json_response({
         "file": name,
+        "files": list_files(engine.settings.favorites_dir),
         "items": [_favorite_view(engine, item) for item in items],
         "stats": {node: engine.hub.activities.get(node) for node in (item.node for item in items if item.node) if node in engine.hub.activities},
     })
@@ -686,6 +718,73 @@ async def favorites_add(request: web.Request) -> web.Response:
         return web.json_response({"error": f"could not save {name}: {exc.strerror or exc}"}, status=500)
     _log(request, "add favorite", target=node, detail=name if section == GENERAL else f"{name} · node {section} only")
     return web.json_response({"ok": True})
+
+
+def _favorites_files(engine: Engine) -> dict:
+    return {"files": list_files(engine.settings.favorites_dir), "watching": engine.favorite_file}
+
+
+async def favorites_download(request: web.Request) -> web.Response:
+    if _require(request, "operator") is None:
+        return web.json_response({"error": "operator required"}, status=401)
+    engine: Engine = request.app["engine"]
+    name = str(request.query.get("file") or engine.favorite_file)
+    try:
+        path = file_path(engine.settings.favorites_dir, name)
+    except FileNotFoundError:
+        return web.json_response({"error": "favorites file was not found"}, status=404)
+    return web.FileResponse(path, headers={"Content-Disposition": f'attachment; filename="{path.name}"'})
+
+
+async def favorites_upload(request: web.Request) -> web.Response:
+    if _require(request, "operator") is None:
+        return web.json_response({"error": "operator required"}, status=401)
+    engine: Engine = request.app["engine"]
+    if not request.content_type.startswith("multipart/"):
+        raise ValueError("send the favorites file as an upload")
+    reader = await request.multipart()
+    filename, data = "", b""
+    while (part := await reader.next()) is not None:
+        if not isinstance(part, BodyPartReader) or part.name != "file":
+            continue
+        filename = part.filename or ""
+        chunks, size = [], 0
+        while chunk := await part.read_chunk(65536):
+            size += len(chunk)
+            if size > 256_000:
+                raise ValueError("favorites file is too large")
+            chunks.append(chunk)
+        data = b"".join(chunks)
+    name = Path(filename).name
+    write_upload(engine.settings.favorites_dir, name, data.decode("utf-8", errors="replace"))
+    _log(request, "upload favorites", target=name)
+    return web.json_response({"ok": True, **_favorites_files(engine)})
+
+
+async def favorites_copy(request: web.Request) -> web.Response:
+    if _require(request, "operator") is None:
+        return web.json_response({"error": "operator required"}, status=401)
+    engine: Engine = request.app["engine"]
+    body = await _json(request)
+    source = str(body.get("file") or engine.favorite_file)
+    dest = str(body.get("name") or "").strip()
+    copy_file(engine.settings.favorites_dir, source, dest)
+    _log(request, "copy favorites", target=dest, detail=source)
+    return web.json_response({"ok": True, **_favorites_files(engine)})
+
+
+async def favorites_rename(request: web.Request) -> web.Response:
+    if _require(request, "operator") is None:
+        return web.json_response({"error": "operator required"}, status=401)
+    engine: Engine = request.app["engine"]
+    body = await _json(request)
+    source = str(body.get("file") or engine.favorite_file)
+    dest = str(body.get("name") or "").strip()
+    rename_file(engine.settings.favorites_dir, source, dest)
+    if engine.favorite_file == source:
+        engine.favorite_file = dest
+    _log(request, "rename favorites file", target=dest, detail=source)
+    return web.json_response({"ok": True, **_favorites_files(engine)})
 
 
 async def favorites_edit(request: web.Request) -> web.Response:

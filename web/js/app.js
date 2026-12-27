@@ -726,7 +726,15 @@ function renderFavorites() {
         showResult("Favorite", error.message);
       }
     });
-    tools.append(node, label, ...(scope ? [scope] : []), add);
+    const files = document.createElement("button");
+    files.type = "button";
+    files.className = "ghost";
+    files.textContent = "Files";
+    files.addEventListener("click", () => {
+      $("fav-files-error").textContent = "";
+      $("fav-files-dialog").showModal();
+    });
+    tools.append(node, label, ...(scope ? [scope] : []), add, files);
   }
   head.append(tools);
   host.append(head);
@@ -1721,6 +1729,7 @@ async function loadFavorites(file) {
     await api("/api/favorites/watch", { method: "POST", body: { file } });
     const data = await api(`/api/favorites?file=${encodeURIComponent(file)}`);
     state.favorites = data.items || [];
+    if (data.files) state.boot.favorites = data.files;
     state.favError = "";
     for (const [node, stat] of Object.entries(data.stats || {})) {
       if (stat) state.stats.set(node, stat);
@@ -1830,6 +1839,51 @@ function wireMenus() {
 }
 
 function wireDialogs() {
+  $("fav-files-close").addEventListener("click", () => $("fav-files-dialog").close());
+  $("fav-download").addEventListener("click", () => {
+    const link = document.createElement("a");
+    link.href = `${BASE}/api/favorites/download?file=${encodeURIComponent(state.favFile)}`;
+    link.download = state.favFile;
+    link.click();
+  });
+  $("fav-upload").addEventListener("change", async (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    const body = new FormData();
+    body.append("file", file, file.name);
+    try {
+      const data = await api("/api/favorites/upload", { method: "POST", body });
+      state.boot.favorites = data.files || state.boot.favorites;
+      $("fav-files-dialog").close();
+      await loadFavorites(file.name);
+    } catch (error) {
+      $("fav-files-error").textContent = error.message;
+    }
+    event.target.value = "";
+  });
+  $("fav-copy").addEventListener("click", async () => {
+    try {
+      const data = await api("/api/favorites/copy", { method: "POST", body: { file: state.favFile, name: $("fav-copy-name").value.trim() } });
+      state.boot.favorites = data.files || state.boot.favorites;
+      $("fav-copy-name").value = "";
+      $("fav-files-dialog").close();
+      renderFavorites();
+    } catch (error) {
+      $("fav-files-error").textContent = error.message;
+    }
+  });
+  $("fav-rename").addEventListener("click", async () => {
+    const name = $("fav-rename-name").value.trim();
+    try {
+      const data = await api("/api/favorites/rename", { method: "POST", body: { file: state.favFile, name } });
+      state.boot.favorites = data.files || state.boot.favorites;
+      $("fav-rename-name").value = "";
+      $("fav-files-dialog").close();
+      await loadFavorites(name);
+    } catch (error) {
+      $("fav-files-error").textContent = error.message;
+    }
+  });
   $("fav-edit-close").addEventListener("click", () => $("fav-edit-dialog").close());
   $("fav-edit-up").addEventListener("click", () => saveFavoriteEdit("up"));
   $("fav-edit-down").addEventListener("click", () => saveFavoriteEdit("down"));
