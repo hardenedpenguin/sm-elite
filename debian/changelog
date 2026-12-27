@@ -1,3 +1,16 @@
+sm-elite (0.2.29) unstable; urgency=medium
+
+  * Favorites: rename, reorder, Busy percent, EchoLink names, file
+    download/upload/copy/rename, permanent links from the file, and
+    command-row buttons. A Favorites grid shows large one-tap buttons.
+  * Display can hide connections that have never talked and cap hub rows.
+    Operators can read Asterisk's connection log.
+  * More commands covers linking, incoming connections, autopatch,
+    telemetry, and status dumps. Node cards can show a Listen Live link.
+    Alerts can watch a list of nodes and warn if one drops offline.
+
+ -- Jory A. Pratt <geekypenguin@gmail.com>  Sun, 27 Dec 2026 13:20:00 -0600
+
 sm-elite (0.2.28) unstable; urgency=medium
 
   * Favorites: operators can add and remove node-specific favorites from the
