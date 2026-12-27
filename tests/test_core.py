@@ -90,6 +90,12 @@ class FavoriteTests(unittest.TestCase):
         ])
         items = parse_favorites(text)
         self.assertEqual([item.node for item in items], ["55553", "27339", None, "43136"])
+        self.assertTrue(items[0].permanent)
+        self.assertFalse(items[1].permanent)
+        self.assertTrue(items[2].header)
+        self.assertTrue(items[3].permanent)
+        self.assertEqual(items[0].link, "connect")
+        self.assertFalse(items[0].command)
         self.assertEqual(items[1].label, "East Coast AllStar HUB 27339")
         self.assertEqual([item.section for item in items], ["general"] * 3 + ["546055"])
         rendered = render_favorites(add_favorite(items, "2135", "WAN"))
@@ -97,6 +103,20 @@ class FavoriteTests(unittest.TestCase):
         again = parse_favorites(rendered)
         self.assertEqual([(item.node, item.section) for item in again],
                          [("55553", "general"), ("27339", "general"), (None, "general"), ("2135", "general"), ("43136", "546055")])
+
+    def test_command_favorite_is_not_a_heading(self):
+        items = parse_favorites('\n'.join([
+            "[general]",
+            'label[] = "Say time"',
+            'cmd[] = "rpt cmd %node% status 12"',
+            'label[] = "Drop hub"',
+            'cmd[] = "rpt cmd %node% ilink 1 27339"',
+        ]))
+        self.assertTrue(items[0].command)
+        self.assertFalse(items[0].header)
+        self.assertEqual(items[1].node, "27339")
+        self.assertEqual(items[1].link, "disconnect")
+        self.assertFalse(items[1].permanent)
 
 
     def test_node_specific_add_and_remove(self):

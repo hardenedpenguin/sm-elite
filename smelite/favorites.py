@@ -15,7 +15,14 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-_NODE_IN_CMD = re.compile(r"\bilink\s+\d+\s+(\d{1,8})\b", re.IGNORECASE)
+_NODE_IN_CMD = re.compile(r"\bilink\s+(\d+)\s+(\d{1,8})\b", re.IGNORECASE)
+_PERMANENT_CODES = {11, 12, 13, 18}
+_LINK_MODE = {
+    1: "disconnect", 11: "disconnect",
+    2: "monitor", 12: "monitor",
+    3: "connect", 13: "connect",
+    8: "local_monitor", 18: "local_monitor",
+}
 _FILE_RE = re.compile(r"^favorites[\w.\-]*\.ini$")
 _SECTION_RE = re.compile(r"^\[([\w.\-]+)\]")
 GENERAL = "general"
@@ -28,10 +35,16 @@ class Favorite:
     node: str | None
     section: str = GENERAL
     listed: bool = True
+    link: str = ""
+    permanent: bool = False
 
     @property
     def header(self) -> bool:
-        return self.node is None
+        return self.node is None and not self.cmd.strip()
+
+    @property
+    def command(self) -> bool:
+        return self.node is None and bool(self.cmd.strip())
 
 
 def _unquote(value: str) -> str:
@@ -75,7 +88,16 @@ def parse_favorites(text: str) -> list[Favorite]:
             if not label and not cmd:
                 continue
             match = _NODE_IN_CMD.search(cmd)
-            items.append(Favorite(label, cmd, match.group(1) if match else None, section, entry["listed"]))
+            code = int(match.group(1)) if match else 0
+            items.append(Favorite(
+                label,
+                cmd,
+                match.group(2) if match else None,
+                section,
+                entry["listed"],
+                _LINK_MODE.get(code, "connect") if match else "",
+                code in _PERMANENT_CODES,
+            ))
     return items
 
 
@@ -215,7 +237,9 @@ def edit_favorite(items: list[Favorite], node: str, label: str, section: str = G
     items = list(items)
     index = _locate(items, node, section)
     current = items[index]
-    items[index] = Favorite(label, current.cmd, current.node, current.section, current.listed)
+    items[index] = Favorite(
+        label, current.cmd, current.node, current.section, current.listed, current.link, current.permanent,
+    )
     return items
 
 

@@ -8,7 +8,7 @@ from aiohttp.test_utils import AioHTTPTestCase
 
 from smelite.auth import User
 from smelite.favorites import load_file
-from smelite.server import favorites_add, favorites_delete, favorites_edit, favorites_get
+from smelite.server import favorites_add, favorites_delete, favorites_edit, favorites_get, favorites_run
 
 
 async def _done():
@@ -64,6 +64,7 @@ class FavoriteScopeTests(AioHTTPTestCase):
         app.router.add_post("/api/favorites", favorites_add)
         app.router.add_post("/api/favorites/edit", favorites_edit)
         app.router.add_delete("/api/favorites", favorites_delete)
+        app.router.add_post("/api/favorites/run", favorites_run)
         return app
 
     async def asyncTearDown(self):
@@ -146,6 +147,32 @@ class FavoriteScopeTests(AioHTTPTestCase):
             "node": "43136", "only": "546056", "label": "Nope",
         })
         self.assertEqual(response.status, 403)
+
+    async def test_favorite_command_runs_from_the_file(self):
+        (self.folder / "favorites.ini").write_text(SEED + '\n[general]\nlabel[] = "Say time"\ncmd[] = "rpt cmd %node% status 12"\n')
+        ran = []
+
+        async def run_command(command, local):
+            ran.append((command, local))
+            return "OK"
+
+        self.engine.run_command = run_command
+        response = await self.client.post("/api/favorites/run", json={
+            "label": "Say time", "only": "", "node": "546055",
+        })
+        self.assertEqual(response.status, 200, await response.text())
+        self.assertEqual(ran, [("rpt cmd 546055 status 12", "546055")])
+        self.assertEqual(self.recorded[-1][0], "favorite command")
+
+        response = await self.client.post("/api/favorites/run", json={
+            "label": "Not in the file", "only": "", "node": "546055",
+        })
+        self.assertEqual(response.status, 400)
+        self.user = User("view", "viewer", None)
+        response = await self.client.post("/api/favorites/run", json={
+            "label": "Say time", "only": "", "node": "546055",
+        })
+        self.assertEqual(response.status, 401)
 
 
 if __name__ == "__main__":

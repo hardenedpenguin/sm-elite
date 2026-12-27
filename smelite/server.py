@@ -90,6 +90,7 @@ def create_app(engine: Engine) -> web.Application:
     app.router.add_post("/api/favorites/upload", favorites_upload)
     app.router.add_post("/api/favorites/copy", favorites_copy)
     app.router.add_post("/api/favorites/rename", favorites_rename)
+    app.router.add_post("/api/favorites/run", favorites_run)
     app.router.add_delete("/api/favorites", favorites_delete)
     app.router.add_post("/api/favorites/watch", favorites_watch)
     app.router.add_get("/api/heard", heard)
@@ -659,6 +660,9 @@ def _favorite_view(engine: Engine, item: Favorite) -> dict:
         "label": item.label,
         "node": item.node,
         "header": item.header,
+        "command": item.command,
+        "link": item.link,
+        "permanent": item.permanent,
         "only": None if item.section == "general" else item.section,
         "call": row.get("call", ""),
         "detail": row.get("desc", ""),
@@ -785,6 +789,33 @@ async def favorites_rename(request: web.Request) -> web.Response:
         engine.favorite_file = dest
     _log(request, "rename favorites file", target=dest, detail=source)
     return web.json_response({"ok": True, **_favorites_files(engine)})
+
+
+async def favorites_run(request: web.Request) -> web.Response:
+    user = _require(request, "operator")
+    if user is None:
+        return web.json_response({"error": "operator required"}, status=401)
+    engine: Engine = request.app["engine"]
+    body = await _json(request)
+    local = str(body.get("node") or "").strip()
+    if local not in engine.settings.monitored_ids() or not user.can_command(local):
+        return web.json_response({"error": "not allowed on this node"}, status=403)
+    name = str(body.get("file") or engine.favorite_file)
+    label = str(body.get("label") or "")
+    section = _favorite_scope(request, body)
+    if section != GENERAL and local != section:
+        return web.json_response({"error": "not allowed on this node"}, status=403)
+    try:
+        items = load_file(engine.settings.favorites_dir, name)
+    except FileNotFoundError:
+        return web.json_response({"error": "favorites file was not found"}, status=404)
+    match = next((item for item in items if item.command and item.label == label and item.section == section), None)
+    if match is None:
+        raise ValueError("that favorite command was not found")
+    built = check_command(match.cmd.replace("%node%", local))
+    detail = await engine.run_command(built, local)
+    _log(request, "favorite command", node=local, detail=built)
+    return web.json_response({"ok": True, "command": built, "detail": detail[:4000]})
 
 
 async def favorites_edit(request: web.Request) -> web.Response:

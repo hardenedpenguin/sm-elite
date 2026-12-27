@@ -179,7 +179,15 @@ function setLocalNode(id) {
 
 function selectFavorite(item, { connect = false } = {}) {
   const ready = !item.only || !operator() || setLocalNode(item.only);
-  chooseTarget(item.node, { connect: connect && ready });
+  if (connect && ready && operator()) {
+    chooseTarget(item.node);
+    const saved = state.permanent;
+    state.permanent = Boolean(item.permanent);
+    sendCommand(item.link || "connect");
+    state.permanent = saved;
+  } else {
+    chooseTarget(item.node, { connect: false });
+  }
   if (connect && !ready) showResult("Not allowed", `Your account cannot control node ${item.only}.`);
 }
 
@@ -669,8 +677,10 @@ function orderedFavorites() {
   const ordered = [];
   for (const group of groups) {
     if (group.header) ordered.push(group.header);
-    const rows = state.sortKey === "file" ? group.rows : [...group.rows].sort((a, b) => compareFav(a, b));
-    ordered.push(...rows);
+    const links = group.rows.filter((item) => !item.command);
+    const commands = group.rows.filter((item) => item.command);
+    const rows = state.sortKey === "file" ? links : [...links].sort((a, b) => compareFav(a, b));
+    ordered.push(...rows, ...commands);
   }
   return ordered;
 }
@@ -783,6 +793,39 @@ function favoriteTable() {
       body.append(row);
       continue;
     }
+    if (item.command) {
+      const row = document.createElement("tr");
+      row.className = "fav-command";
+      const cell = document.createElement("td");
+      cell.colSpan = 8;
+      cell.textContent = item.label || item.cmd || "Command";
+      if (operator() && (!item.only || canCommand(item.only))) {
+        const run = document.createElement("button");
+        run.type = "button";
+        run.className = "ghost";
+        run.textContent = "Run";
+        run.addEventListener("click", async () => {
+          const local = item.only || state.local || state.selected[0];
+          if (item.only && !setLocalNode(item.only)) {
+            showResult("Not allowed", `Your account cannot control node ${item.only}.`);
+            return;
+          }
+          try {
+            const result = await api("/api/favorites/run", {
+              method: "POST",
+              body: { file: state.favFile, label: item.label, only: item.only || "", node: local },
+            });
+            showResult(result.command || "Command", result.detail || "OK");
+          } catch (error) {
+            showResult("Command rejected", error.message);
+          }
+        });
+        cell.append(" ", run);
+      }
+      row.append(cell);
+      body.append(row);
+      continue;
+    }
     const row = document.createElement("tr");
     row.dataset.node = item.node;
     if (item.only) row.dataset.only = item.only;
@@ -796,9 +839,11 @@ function favoriteTable() {
     nodeNum.textContent = item.node;
     nodeCell.append(nodeNum);
     if (linked.has(item.node)) nodeCell.classList.add("linked");
+    const how = (item.link || "connect").replace("_", " ");
+    const permanent = item.permanent ? " permanent" : "";
     nodeCell.title = item.only
-      ? `Click to control local node ${item.only} and target ${item.node}`
-      : "Click to put this node in Target";
+      ? `Click to control local node ${item.only} and target ${item.node}. Double-click for a${permanent} ${how}.`
+      : `Click to put this node in Target. Double-click for a${permanent} ${how}.`;
     nodeCell.addEventListener("click", () => selectFavorite(item));
     nodeCell.addEventListener("dblclick", () => selectFavorite(item, { connect: true }));
     if (operator()) {
@@ -838,6 +883,12 @@ function favoriteTable() {
     }
     const name = document.createElement("td");
     name.textContent = item.label || item.detail || "";
+    if (item.permanent) {
+      const perm = document.createElement("span");
+      perm.className = "muted small";
+      perm.textContent = " · permanent";
+      name.append(perm);
+    }
     if (item.only) {
       const only = document.createElement("span");
       only.className = "muted small";
