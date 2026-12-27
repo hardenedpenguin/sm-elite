@@ -4,6 +4,8 @@ sm-elite (0.2.30) unstable; urgency=medium
     lastkeyup, and a node shows TX while its last stats post says the
     receiver is keyed. A rise in transmit time or key-up count is no
     longer treated as a key-up.
+  * Display can hide the favorites Keyed column, the same way it already
+    hides Busy percent.
 
  -- Jory A. Pratt <geekypenguin@gmail.com>  Sun, 27 Dec 2026 13:50:00 -0600
 
