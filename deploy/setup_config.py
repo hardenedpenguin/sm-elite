@@ -180,7 +180,7 @@ refresh_minutes = 15
 
 [stats]
 enabled = yes
-; Seconds between favorites scans. One scan posts the whole list (ASL: 3600/hour).
+; Seconds between favorites scans. Each post carries at most 100 nodes (ASL: 30/minute).
 min_gap_seconds = 20
 
 [history]

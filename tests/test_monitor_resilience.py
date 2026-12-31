@@ -122,6 +122,31 @@ class EngineFailureTests(unittest.IsolatedAsyncioTestCase):
             activity = await Engine._fetch_stats(engine, "2000")
             self.assertEqual(activity.error, "stats unparseable", payload)
 
+    async def test_multi_nodes_posts_are_capped_at_100(self):
+        posted = []
+
+        def post(url, json=None):
+            posted.append(list(json["nodes"]))
+            response = mock.MagicMock(status=200)
+            response.json = mock.AsyncMock(return_value={"nodes": {str(node): None for node in json["nodes"]}})
+            context = mock.MagicMock()
+            context.__aenter__ = mock.AsyncMock(return_value=response)
+            context.__aexit__ = mock.AsyncMock(return_value=False)
+            return context
+
+        engine = SimpleNamespace(
+            settings=SimpleNamespace(demo=False),
+            http=SimpleNamespace(post=post),
+            stats=StatsCache(),
+            stats_limit=SimpleNamespace(wait=mock.AsyncMock(), backoff=mock.AsyncMock()),
+            _retry_after=lambda response: 15,
+        )
+        nodes = [str(2000 + n) for n in range(101)]
+        found = await Engine._fetch_stats_batch(engine, nodes)
+        self.assertEqual([len(chunk) for chunk in posted], [100, 1])
+        self.assertEqual(engine.stats_limit.wait.await_count, 1)
+        self.assertEqual([item.node for item in found], nodes)
+
 
 class DirectoryRefreshTests(unittest.IsolatedAsyncioTestCase):
     async def refresh(self, body: bytes, existing: str):

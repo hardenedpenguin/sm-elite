@@ -1,8 +1,9 @@
 """AllStar Link stats cache.
 
 Favorites activity comes from the AllStarLink stats API. One POST to
-``/v1/stats/multi-nodes`` covers the whole list (up to 500 nodes, 3,600
-requests an hour per IP). Registration is ``now - regseconds <= 600``
+``/v1/stats/multi-nodes`` covers up to 100 nodes, and the service allows
+30 of those calls a minute per IP. A longer favorites list is split into
+several posts. Registration is ``now - regseconds <= 600``
 when that field is present. Multi-nodes has no registration time, so a
 node is online there when it still has a current stats post.
 ``stats.lastkeyup`` is the Unix time of the last receiver key-up the
@@ -22,10 +23,9 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
-# Multi-nodes: 3600 / hour / IP. Default poll is well under that.
+# Multi-nodes: 100 nodes per POST, 30 calls / minute / IP.
 STATS_MULTI_URL = "https://api.allstarlink.org/v1/stats/multi-nodes"
-STATS_MULTI_MAX = 500
-STATS_PER_HOUR = 3600
+STATS_MULTI_MAX = 100
 STATS_POLL_SECONDS = 20.0
 STATS_POLL_MIN = 10.0
 STATS_POLL_MAX = 300.0
@@ -265,7 +265,8 @@ class StatsLimiter:
     def __init__(self, gap: float = STATS_POLL_SECONDS, per_minute: int = 0):
         gap = float(gap)
         self.gap = min(max(gap, STATS_POLL_MIN), STATS_POLL_MAX) if math.isfinite(gap) else STATS_POLL_SECONDS
-        self.per_minute = max(1, int(per_minute) or max(1, int(60 / self.gap)))
+        asked = int(per_minute) if per_minute else STATS_PER_MINUTE
+        self.per_minute = min(STATS_PER_MINUTE, max(1, asked))
         self._times: deque[float] = deque()
         self._next = 0.0
         self._lock = asyncio.Lock()

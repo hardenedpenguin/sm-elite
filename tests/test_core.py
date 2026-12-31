@@ -297,6 +297,7 @@ class StatsLimiterTests(unittest.IsolatedAsyncioTestCase):
         limiter = StatsLimiter(gap=0.5)
         self.assertEqual(limiter.gap, STATS_POLL_MIN)
         tight = StatsLimiter(gap=0.01, per_minute=1000)
+        self.assertEqual(tight.per_minute, 30)
         tight.gap = 0.01
         started = []
         for _ in range(3):

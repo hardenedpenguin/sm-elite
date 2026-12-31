@@ -302,7 +302,7 @@ def load_settings(path: Path) -> Settings:
 
     stats = parser["stats"] if parser.has_section("stats") else {}
     settings.stats_enabled = stats.get("enabled", "yes").strip().lower() not in {"no", "false", "0"}
-    # Multi-nodes is 3600 requests an hour per IP; poll the whole favorites list this often.
+    # Multi-nodes is 30 calls a minute per IP; poll the favorites list this often.
     gap = float(stats.get("min_gap_seconds", settings.stats_gap))
     if not math.isfinite(gap):
         log.warning("[stats] min_gap_seconds %r is not finite; using the default %.1f s", stats.get("min_gap_seconds"), settings.stats_gap)

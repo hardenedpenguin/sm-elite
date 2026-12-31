@@ -3,7 +3,7 @@
 Configured nodes are polled continuously while the last-heard log is on, so
 key-ups are recorded with no browser open. With the log off, AMI is only
 polled while someone is watching. Favorites activity comes from the AllStarLink
-multi-nodes stats API, one request for the whole list.
+multi-nodes stats API, in batches of at most 100 nodes.
 """
 
 from __future__ import annotations
@@ -578,8 +578,11 @@ class Engine:
         if self.http is None:
             return [self.stats.observe(Sample(node=node, error="stats client is not ready", at=now), now) for node in nodes]
         found = []
-        for start in range(0, len(nodes), STATS_MULTI_MAX):
+        for index, start in enumerate(range(0, len(nodes), STATS_MULTI_MAX)):
             chunk = nodes[start:start + STATS_MULTI_MAX]
+            # The scan loop already waited before the first post.
+            if index:
+                await self.stats_limit.wait()
             try:
                 async with self.http.post(STATS_MULTI_URL, json={"nodes": [int(node) for node in chunk]}) as response:
                     if response.status == 429:
@@ -608,7 +611,7 @@ class Engine:
         return found
 
     async def _fetch_stats(self, node: str):
-        """One-node helper kept for tests; live scans use the multi-nodes batch."""
+        """One-node helper kept for tests; live scans use the multi-nodes batches."""
         found = await self._fetch_stats_batch([node])
         return found[0]
 
