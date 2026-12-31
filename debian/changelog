@@ -1,3 +1,11 @@
+sm-elite (0.2.31) unstable; urgency=medium
+
+  * EasyOnTheEyes is the stock theme. Dark remains available.
+  * Favorites stats follow the new AllStarLink multi-nodes limits:
+    at most 100 nodes per post, and at most 30 posts a minute.
+
+ -- Jory A. Pratt <geekypenguin@gmail.com>  Thu, 31 Dec 2026 11:27:00 -0600
+
 sm-elite (0.2.30) unstable; urgency=medium
 
   * Favorites key-ups follow the stats server: the Keyed column uses
